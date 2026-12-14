@@ -4,6 +4,7 @@ const std = @import("std");
 const dot = @import("../root.zig");
 const ir_api = @import("../ir.zig");
 const execution = @import("execution_policy.zig");
+const association = @import("markup.zig");
 const IR = ir_api.Lowering(.{});
 const Default = Bound(IR, .{}, true);
 pub const Options = Default.Options;
@@ -55,31 +56,136 @@ fn ResultFor(comptime Graph: type) type {
 pub fn Bound(comptime Profile: type, comptime config: ir_api.Config, comptime module_convenience: bool) type {
     const Dot = dot.Profile(.{ .source_encodings = config.source_encodings });
     const PartialDot = dot.Profile(.{ .source_encodings = config.source_encodings, .policy = .{ .retention = .{ .partial = true } } });
+    return Source(Profile, config, Dot, PartialDot, module_convenience);
+}
+
+pub fn From(comptime Profile: type, comptime config: ir_api.Config, comptime Dot: type) type {
+    const Calls = Source(Profile, config, Dot, Dot, false);
+    const Host = if (@hasDecl(Dot, "Outer")) Dot.Outer else Dot;
+    if (!@hasDecl(Host, "MarkupReport")) return Calls;
+
+    const Bridge = association.For(Host);
+    return struct {
+        pub const Options = Calls.Options;
+        pub const Result = Calls.Result;
+        pub const PartialResult = Calls.PartialResult;
+        pub const parse = Calls.parse;
+        pub const parsePartial = Calls.parsePartial;
+        pub const MarkupLookup = Bridge.Lookup;
+        pub const AssociationError = association.AssociationError;
+        pub const MarkupBinding = Bridge.Borrowed;
+
+        /// Borrows a checked owner, including its live delayed selection.
+        pub fn bindMarkup(graph: anytype, checked: *const Dot.CheckResult) association.BindError!MarkupBinding {
+            if (@TypeOf(graph.*) != Profile.Graph and @TypeOf(graph.*) != Profile.PartialGraph)
+                @compileError("bindMarkup requires a graph from the bound IR family");
+            return Bridge.bind(graph, if (Host == Dot) checked else &checked.host);
+        }
+    };
+}
+
+fn Source(comptime Profile: type, comptime config: ir_api.Config, comptime Dot: type, comptime PartialDot: type, comptime module_convenience: bool) type {
+    const strings = @hasDecl(Dot, "Outer");
+    const Host = if (strings) Dot.Outer else Dot;
+    const composed = @hasDecl(Host, "MarkupReport");
+    const Bridge = if (composed) association.For(Host) else void;
+    const can_retain = composed and Host.MarkupResult != void;
+    const Sink = if (composed or strings) Dot.DiagnosticSink else dot.DiagnosticSink;
     const Checked = @typeInfo(@typeInfo(@TypeOf(Dot.parseAndValidate)).@"fn".return_type.?);
     const ParseErrors = if (Checked == .error_union) Checked.error_union.error_set else error{};
     const Errors = ir_api.Error || ParseErrors || if (config.runtime_policy) execution.ValidationError else error{};
+    const PartialErrors = Errors || if (Host.runtime_policy) error{PartialRetentionDisabled} else error{};
     return struct {
         const Self = @This();
         pub const Options = struct {
-            diagnostics: dot.DiagnosticSink = dot.diagnostic.discard,
+            diagnostics: Sink = Sink.discard,
             dot: Dot.CheckOptions = .{},
             /// Independent lowering policy/resources, never a shared DOT budget.
             lowering: if (module_convenience) ir_api.Options else execution.OptionsFor(config) = .{},
         };
-        pub const Result = ResultFor(Profile.Graph);
-        pub const PartialResult = ResultFor(Profile.PartialGraph);
+        pub const Result = Output(Profile.Graph);
+        pub const PartialResult = Output(Profile.PartialGraph);
+
+        fn Output(comptime Graph: type) type {
+            if (!composed and !strings) return ResultFor(Graph);
+            if (!composed) return struct {
+                checking: CheckSummary,
+                string: @FieldType(Dot.CheckResult, "string"),
+                _graph: ?Graph = null,
+
+                pub fn ir(self: *const @This()) ?*const Graph {
+                    return if (self._graph) |*graph| graph else null;
+                }
+                pub fn deinit(self: *@This()) void {
+                    if (self._graph) |*graph| graph.deinit();
+                    self.* = undefined;
+                }
+            };
+            return struct {
+                checking: CheckSummary,
+                markup: Host.MarkupReport,
+                string: if (strings) @FieldType(Dot.CheckResult, "string") else void,
+                _graph: ?Graph = null,
+                _children: if (can_retain) Bridge.Owned else void,
+
+                pub fn ir(self: *const @This()) ?*const Graph {
+                    return if (self._graph) |*graph| graph else null;
+                }
+                pub fn markupResults(self: *const @This()) ?[]const Host.MarkupResult {
+                    if (!can_retain) return null;
+                    return if (self._children.retained) self._children.entries.items else null;
+                }
+                /// Borrows a retained result. Never invokes a processor.
+                pub fn lookupMarkup(self: *const @This(), part: anytype) (association.BindError || association.AssociationError)!Bridge.Lookup {
+                    if (!can_retain) return error.MarkupRetentionDisabled;
+                    return self._children.lookup(self.ir(), part);
+                }
+                pub fn deinit(self: *@This()) void {
+                    if (self._graph) |*graph| graph.deinit();
+                    if (can_retain) self._children.deinit();
+                    self.* = undefined;
+                }
+            };
+        }
+
         pub fn parse(allocator: std.mem.Allocator, source: []const u8, options: Self.Options) Errors!Self.Result {
             return run(false, allocator, source, options);
         }
-        pub fn parsePartial(allocator: std.mem.Allocator, source: []const u8, options: Self.Options) Errors!Self.PartialResult {
+        pub fn parsePartial(allocator: std.mem.Allocator, source: []const u8, options: Self.Options) PartialErrors!Self.PartialResult {
             return run(true, allocator, source, options);
         }
-        fn run(comptime partial: bool, allocator: std.mem.Allocator, source: []const u8, options: Self.Options) Errors!ResultFor(if (partial) Profile.PartialGraph else Profile.Graph) {
+        fn run(comptime partial: bool, allocator: std.mem.Allocator, source: []const u8, options: Self.Options) (if (partial) PartialErrors else Errors)!(if (partial) Self.PartialResult else Self.Result) {
             const Parser = if (partial) PartialDot else Dot;
+            const host_options = if (strings) options.dot.dot else options.dot;
+            const outer_options = if (composed) host_options.dot else host_options;
+            if (partial and Dot == PartialDot) {
+                // From(Dot) must use the caller's actual retaining profile. Bound()
+                // supplies a dedicated partial profile for the existing conveniences.
+                if (Host.runtime_policy) {
+                    if (!(outer_options.policy.retention.partial orelse Host.baseline.parsing.retention.partial))
+                        return error.PartialRetentionDisabled;
+                } else if (!Host.baseline.parsing.retention.partial) {
+                    @compileError("parsePartial requires DOT .retention.partial = true on the bound profile");
+                }
+            }
             const parsed = Parser.parseAndValidate(allocator, source, options.diagnostics, options.dot);
-            var checked = if (@typeInfo(@TypeOf(parsed)) == .error_union) try parsed else parsed;
-            defer checked.deinit(allocator);
-            var result: ResultFor(if (partial) Profile.PartialGraph else Profile.Graph) = .{ .checking = .from(&checked) };
+            var owner = if (@typeInfo(@TypeOf(parsed)) == .error_union) try parsed else parsed;
+            defer owner.deinit(allocator);
+            const host = if (strings) &owner.host else &owner;
+            const checked = if (composed) &host.dot else host;
+            const R = if (partial) Self.PartialResult else Self.Result;
+            var result: R = if (composed) .{
+                .checking = .from(checked),
+                .markup = host.markup,
+                .string = if (strings) owner.string else {},
+                ._children = if (can_retain) Bridge.Owned.take(allocator, host) else {},
+            } else if (strings) .{
+                .checking = .from(checked),
+                .string = owner.string,
+            } else .{ .checking = .from(checked) };
+            errdefer if (can_retain) result.deinit();
+            if (strings and owner.string.stopped()) return result;
+            if (composed and host.markup.stop != null) return result;
             if (checked.document == null or checked.diagnostic_stop != null or checked.diagnostic_delivery != .complete) return result;
             if (!partial) {
                 if (!checked.documentValid()) return result;
@@ -97,7 +203,11 @@ pub fn Bound(comptime Profile: type, comptime config: ir_api.Config, comptime mo
                 };
             }
             const document = &checked.document.?;
-            result._graph = lower(partial, allocator, document, Parser.interpretation(document, .{}), options.lowering) catch |err| {
+            const interpretation = if (Host.runtime_policy)
+                try Parser.interpretation(document, .{ .policy = outer_options.policy })
+            else
+                Parser.interpretation(document, .{});
+            result._graph = lower(partial, allocator, document, interpretation, options.lowering) catch |err| {
                 if (partial and err == error.UnsupportedSemantics) return result;
                 return err;
             };

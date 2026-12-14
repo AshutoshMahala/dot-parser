@@ -68,7 +68,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("tests/ir.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ .{ .name = "dot_parser", .module = mod }, .{ .name = "markup_parser", .module = markup } },
+        .imports = &.{ .{ .name = "dot_parser", .module = mod }, .{ .name = "markup_parser", .module = markup }, .{ .name = "string_processor", .module = strings } },
     }) });
     const test_ir = b.step("test-ir", "Test IR semantics, value views and examples");
     const run_ir_tests = b.addRunArtifact(ir_tests);
@@ -86,6 +86,7 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run unit and public integration tests");
     test_step.dependOn(&run_ir_tests.step);
     for ([_]struct { name: []const u8, message: []const u8 }{
+        .{ .name = "ir_from_partial_retention", .message = "parsePartial requires DOT .retention.partial = true on the bound profile" },
         .{ .name = "ir_event_observer_required", .message = "missing struct field: observer" },
         .{ .name = "ir_topology_attribute", .message = "IR attributes are disabled; enable .capabilities.attributes for attribute access and effective ports" },
         .{ .name = "ir_topology_ports", .message = "IR attributes are disabled; enable .capabilities.attributes for attribute access and effective ports" },
@@ -492,6 +493,7 @@ pub fn build(b: *std.Build) void {
         "build_graph",
         "graph_attributes",
         "graph_values",
+        "graph_markup",
         "materialized_attributes",
         "graph_adjacency",
         "partial_graph",
@@ -507,6 +509,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "build_graph", .stderr = @embedFile("tests/fixtures/build_graph.txt") },
         .{ .name = "graph_attributes", .stderr = @embedFile("tests/fixtures/graph_attributes.txt") },
         .{ .name = "graph_values", .stderr = @embedFile("tests/fixtures/graph_values.txt") },
+        .{ .name = "graph_markup", .stderr = "a: <i>shared</i>\nb: <i>shared</i>\n" },
         .{ .name = "materialized_attributes", .stderr = @embedFile("tests/fixtures/materialized_attributes.txt") },
         .{ .name = "graph_adjacency", .stderr = @embedFile("tests/fixtures/graph_adjacency.txt") },
         .{ .name = "partial_graph", .stderr = @embedFile("tests/fixtures/partial_graph.txt") },
@@ -530,6 +533,8 @@ pub fn build(b: *std.Build) void {
                 },
             }),
         });
+        if (std.mem.eql(u8, name, "graph_markup"))
+            example.root_module.addImport("markup_parser", markup);
         // Installed under the examples step only, so a freestanding
         // `zig build` never tries to link host executables.
         examples_step.dependOn(&b.addInstallArtifact(example, .{}).step);

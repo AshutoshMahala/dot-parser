@@ -94,6 +94,7 @@ What `dot.ir.parse` does:
 | Get every edge, one at a time or as an array | [Expand edges](#expand-edges) |
 | Walk the edges at each node | [Walk the edges at a node](#walk-the-edges-at-a-node) |
 | Read attribute values, defaults and ports | [Read effective attributes](#read-effective-attributes) |
+| Walk a label tree that DOT already checked | [Reuse markup results](#reuse-markup-results) |
 | Keep only topology, add indexes, read UTF-16/32 | [Choose what the graph keeps](#choose-what-the-graph-keeps) |
 | Build the graph from a Document I already parsed | [Lower a Document you already have](#lower-a-document-you-already-have) |
 | Build directly from DOT events without a retained Document | [Build from events](#build-from-events) |
@@ -909,7 +910,8 @@ keeps every operand, including empty ones and mixed forms.
 it returns `EncodedFragment { input, encoding }`: the inside of the `<...>`
 (exactly one DOT angle pair removed), with its original file offset. Pass it to
 a compatible [markup profile](MARKUP.md) yourself (with `.encoding` for UTF-16
-or UTF-32 input) to read the tags. Nothing is processed automatically.
+or UTF-32 input), or [look up a retained result](#reuse-markup-results).
+Reading the operand never invokes a processor.
 
 **Joined text** removes DOT operand wrappers, `+`, quoted line continuations and
 quote escapes. It keeps markup tags, entity spellings, unknown DOT escapes and
@@ -926,6 +928,139 @@ covers the iterator's whole life; its errors are final and repeat, and it needs
 no `deinit()`. `toString` makes two passes (count, then write) and one exact
 allocation; both passes share the budget, and on failure nothing is returned.
 Writer-based calls may have written a prefix when they fail.
+
+### Reuse markup results
+
+Use `IR.From(Dot)` to build a graph with your own DOT profile. For example,
+two nodes can inherit one label. You can visit the same tree through either
+node, even after the temporary DOT document has been freed.
+
+```zig
+const Dot = dot.Profile(.{
+    .processors = .{ .markup = markup.Profile(.{}) },
+    .policy = .{ .markup = .process, .retention = .{ .markup = true } },
+});
+const IR = dot.ir.Lowering(.{});
+const Source = IR.From(Dot);
+
+var result = try Source.parse(gpa, source, .{ .diagnostics = bag.sink() });
+defer result.deinit();
+const graph = result.ir() orelse return error.GraphUnavailable;
+
+var nodes = graph.nodeIterator();
+while (nodes.next()) |node| {
+    const label = node.attribute("label") orelse continue;
+    var parts = label.value().parts();
+    while (parts.next()) |part| {
+        const entry = switch (try result.lookupMarkup(part)) {
+            .retained => |child| child,
+            else => continue,
+        };
+        const tree = entry.result.parse.document orelse continue;
+        var roots = tree.roots();
+        while (roots.next()) |root| std.debug.print("{s}\n", .{root.raw()});
+    }
+}
+```
+
+See [graph_markup.zig](../examples/graph_markup.zig) for a complete example
+using `Dot.GrowableDiagnosticBag` and `root.children()`. It prints UTF-8.
+Each written operand has its own identity, even when two labels have identical
+text. An inherited label or a materialized edge refers to the winning operand.
+Use `parts()` for concatenations so string and markup operands remain separate.
+
+Binding a markup processor selects `.process` by default. Keeping the results
+requires `.retention.markup = true` and a processor that returns owned results.
+Each retained tree takes memory. Lookup binary-searches the existing entries
+and any pending selections by source span. It allocates nothing and never runs a
+child or emits a diagnostic. Ordinary `IR.parse` and the event route do no
+association work.
+
+| Lookup result | Meaning |
+| --- | --- |
+| `.retained` | Pointer to the existing entry in `markupResults()`. Check `entry.result.documentValid()` separately. A custom processor supplies its own result type. |
+| `.not_markup` | String, implicit empty value or derived endpoint port |
+| `.not_requested` | Passthrough operand that wasn't selected |
+| `.pending` | Queued for a delayed batch that hasn't started |
+| `.unavailable` | No result could be established, including a queued operand left behind by a stopped batch |
+
+**Keep the owner alive.** The result owns the graph and the child entries.
+Keep it unmoved while using views and keep the original source unchanged
+until `result.deinit()`. Child tree positions are local to `entry.input.bytes`.
+Add `entry.input.origin` once for file byte offsets. Diagnostics already use
+file offsets, including on UTF-16 and UTF-32 input.
+
+**Check each stage.** `result.checking` describes DOT. With `.collect`, invalid
+markup can coexist with a complete graph. Inspect `result.markup` and each child
+separately. A stop can prevent graph construction while `result.markupResults()`
+still contains entries. With a string processor active, `result.string` holds its
+report. Pass the bound profile's usual `CheckOptions` in `.dot` and independent
+IR limits and execution options in `.lowering`. Each stage keeps its own
+execution rules. This one-shot route has no shared work budget.
+
+`Source.parsePartial` requires the bound DOT profile to retain partial syntax.
+Set `.retention.partial = true` at compile time or enable it in a runtime policy.
+A fixed profile without it fails to compile at the call. A disabled runtime
+setting returns `error.PartialRetentionDisabled` before parsing. Child partial
+retention is independent. Looking up an `.unknown.retained` candidate leaves
+its winner unknown. Entries from skipped statements cannot restore graph facts.
+The existing `IR.parsePartial` convenience continues to enable DOT partial
+retention for you.
+
+#### Borrow results and check labels later
+
+Keep the DOT result if you want to [choose labels later](EDITORS.md#check-chosen-labels-later-in-the-same-result).
+Use the same profile as above with `.markup = .passthrough` and retention on.
+For a caller-owned `checked` result and its graph, bind once and ask again
+after processing.
+
+```zig
+var checked = try Dot.parseAndValidate(gpa, source, bag.sink(), .{});
+defer checked.deinit(gpa);
+if (!checked.dot.documentValid()) return error.InvalidInput;
+const doc = &checked.dot.document.?;
+var graph = try IR.lowerComplete(gpa, doc, .{
+    .interpretation = Dot.interpretation(doc, .{}),
+});
+defer graph.deinit();
+const labels = try Source.bindMarkup(&graph, &checked);
+
+// Select bare UTF-8 label keys in source order, including graph assignments.
+var attrs = doc.attributes;
+var assignments = doc.assignments;
+while (attrs.len != 0 or assignments.len != 0) {
+    const pool = if (assignments.len == 0 or
+        (attrs.len != 0 and attrs[0].key.start < assignments[0].key.start))
+        &attrs else &assignments;
+    const pair = pool.*[0];
+    pool.* = pool.*[1..];
+    if (std.mem.eql(u8, doc.text(pair.key), "label"))
+        try checked.requestMarkup(gpa, pair.value);
+}
+try Dot.processPendingMarkup(gpa, &checked, bag.sink(), .{});
+const root = try graph.scopeView(.root);
+if (root.attribute("label")) |title| {
+    var parts = title.value().parts();
+    while (parts.next()) |part| switch (try labels.lookup(part)) {
+        .retained => |entry| std.debug.print("{s}\n", .{entry.input.bytes}),
+        else => {},
+    };
+}
+```
+
+This selects overridden labels too. For winners only, collect their written
+`value.span()` ranges, sort in source order and remove duplicates before
+requesting them. With runtime policies, pass the same outer policy to
+`try Dot.interpretation(doc, .{ .policy = policy })` that you used to parse.
+
+The binding borrows both owners and needs no cleanup. It also works with
+proactive results, partial graphs and fixed-storage graphs. Reacquire entry
+pointers after selection or processing. A stopped batch cannot resume.
+Binding and lookup check the original buffer's address, length and actual
+encoding. A foreign buffer, different encoding or invalid operand span gives
+`SourceMismatch`, `EncodingMismatch` or `InvalidOperand`. Disabled retention
+gives `MarkupRetentionDisabled` on binding or owned lookup. A missing document
+at binding or missing graph at owned lookup gives `DocumentUnavailable`.
 
 ### Endpoint ports
 
@@ -1192,7 +1327,9 @@ const Native = dot.ir.Lowering(.{ .source_encodings = &.{ .utf8, .utf16, .utf32 
 
 ## Lower a Document you already have
 
-Use this when you parse with your own DOT settings, or want to keep the Document.
+Use this when you already have a Document or want to keep it. To apply your own
+DOT settings and release the Document after lowering, use
+[`IR.From(Dot).parse`](#reuse-markup-results).
 
 ```zig
 const Dot = dot.Profile(.{}); // The profile that accepts the Document.
@@ -2280,6 +2417,7 @@ Measured numbers are in [Performance](PERFORMANCE.md).
 | `capabilities`, `Node`, `Connection`, `Graph`, `PartialGraph` | This profile's choices and types |
 | `parse`, `parsePartial`, `ParseOptions`, `ParseResult`, `PartialResult` | One-call parsing with this profile |
 | `lowerComplete`, `lowerPartial` | Lower a Document |
+| `From(Dot)` | Build with a bound DOT profile and [reuse markup results](#reuse-markup-results) |
 | `FromEvents(Dot)` | Bind complete/partial construction, fixed storage and UTF-8/ASCII sessions to a DOT event profile; see [Build from events](#build-from-events) |
 | `loweringSession`, `partialLoweringSession`, `LoweringSession`, `PartialLoweringSession` | Lower in small steps |
 | `lowerCompleteIn`, `lowerPartialIn`, `FixedLoweringResult`, `FixedPartialLoweringResult` | Fixed-storage lowering |

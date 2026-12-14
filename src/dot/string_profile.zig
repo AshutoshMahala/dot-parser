@@ -26,6 +26,8 @@ pub fn Profile(comptime api: type, comptime config: anytype, comptime base_confi
         /// Existing host API. If markup is bound this is that composition;
         /// otherwise it retains the ordinary DOT parsing/session surface.
         pub const Outer = Host;
+        pub const Interpretation = Host.Interpretation;
+        pub const interpretation = Host.interpretation;
         pub const source_capabilities = Host.source_capabilities;
         pub const inspectSource = Host.inspectSource;
         pub const Diagnostic = T.Diagnostic;

@@ -16,6 +16,11 @@ statements after an error, too.
 
 ### Added
 
+- **Markup results in the graph layer.** `IR.From(Dot)` builds complete or
+  partial graphs with your DOT profile. Use `result.lookupMarkup(part)` to
+  visit retained label trees or `Source.bindMarkup` to borrow existing
+  results, including delayed selections. Lookup never parses the label again.
+
 - **DOT event boundaries.** Opt-in `observations.delimiter` reports brace and
   bracket tokens, including recovery boundaries; `statement_extents` fills
   commit spans, and `coverage` adds retained-end/root-closed facts to the bound

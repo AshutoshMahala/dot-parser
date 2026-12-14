@@ -56,7 +56,7 @@ pub fn ProfileForEncoding(comptime actual: @import("parser_support").encoding.Ac
         const Hook = if (runtime_policy or baseline.execution.cancellation) ?api.Cancellation else void;
         const no_hook: Hook = if (Hook == void) {} else null;
 
-        pub const Options = if (runtime_policy) struct { policy: policy.Policy = .{} } else struct {};
+        pub const Options = Binding.Options;
         pub const ValidationOptions = if (runtime_policy) struct {
             policy: policy.Policy = .{},
             scratch: api.ValidationScratch = .{},
@@ -274,6 +274,21 @@ pub fn ProfileForEncoding(comptime actual: @import("parser_support").encoding.Ac
             }
         };
 
+        const Reading = InterpretationFor(api, Binding);
+        pub const Interpretation = Reading.Interpretation;
+        pub const interpretation = Reading.interpretation;
+        const interpretationResolved = Reading.interpretationResolved;
+    };
+}
+
+/// Both ordinary and composed profiles interpret graph kinds and operators
+/// under the accepting DOT binding, including its runtime policy checks.
+pub fn InterpretationFor(comptime api: type, comptime Binding: type) type {
+    const runtime_policy = Binding.runtime_policy;
+    const baseline = Binding.baseline;
+    const Options = Binding.Options;
+    const ValidationState = if (runtime_policy) policy.ValidationSettings else void;
+    return struct {
         /// Prepared for one immutable document. Do not reuse it for another
         /// document, especially with auto treatment. No source mutation or
         /// per-edge policy state. Fixed concrete profiles need no instance state;
@@ -342,12 +357,12 @@ pub fn ProfileForEncoding(comptime actual: @import("parser_support").encoding.Ac
         /// Auto scans syntax edges once (stopping at the first directed edge).
         /// Subsequent kind/operator queries are O(1), with no allocation. Other
         /// treatments require no scan. Parsing itself stays kind-agnostic.
-        pub fn interpretation(document: *const api.Document, options: Options) Checked(Interpretation) {
-            const effective = if (runtime_policy) try settings(options) else settings(options);
-            return interpretationResolved(document, validationSettings(effective));
+        pub fn interpretation(document: *const api.Document, options: Options) (if (runtime_policy) policy.Error!Interpretation else Interpretation) {
+            const effective = if (runtime_policy) try Binding.prepare(options) else {};
+            return interpretationResolved(document, if (runtime_policy) effective.validation else {});
         }
 
-        fn interpretationResolved(document: *const api.Document, effective: ValidationState) Interpretation {
+        pub fn interpretationResolved(document: *const api.Document, effective: ValidationState) Interpretation {
             if (runtime_policy) {
                 const treatment = if (document.kind == .digraph) .digraph else effective.graph.treated_as;
                 return .{ .reading = .{

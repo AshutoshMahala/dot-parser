@@ -233,6 +233,9 @@ if (parsed.document) |document| {
 
 ## Keep the label trees from a DOT file
 
+If you use the graph layer, [look up the tree from a value operand](IR.md#reuse-markup-results).
+This works for inherited labels, concatenations and delayed selections.
+
 When you [check every label while parsing](LABELS.md#check-every-label-while-parsing),
 each label's tree is normally checked and then thrown away. To keep them:
 
@@ -268,8 +271,9 @@ Three separate settings:
 - Keeping trees never turns checking on. With `markup = .passthrough`, you can
   still [check chosen labels later](#check-chosen-labels-later-in-the-same-result);
   with `.none` you can't. A label checker must be bound.
-- `markupResults()` is `null` when keeping is off. Otherwise it is a list in
-  source order, possibly empty. Each `<...>` part of a joined value like
+- `markupResults()` is `null` when keeping is off or no processing was requested.
+  A passthrough result starts that way until selection. Once requested, the list
+  is in source order and can be empty. Each `<...>` part of a joined value like
   `<a> + <b>` gets its own entry.
 - Entries stay valid even if the DOT parse fails later, so match them to the DOT
   document by source position, not by statement.

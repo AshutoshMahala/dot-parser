@@ -91,6 +91,11 @@ pub fn Lowering(comptime config: Config) type {
         /// Parse/check once, lower with this profile, then release Document pools.
         pub const parse = Source.parse;
         pub const parsePartial = Source.parsePartial;
+        /// Use a specific DOT profile, including its bound processors, on the
+        /// Document route. Only explicitly retained child results survive.
+        pub fn From(comptime Dot: type) type {
+            return @import("ir/parse.zig").From(@This(), config, Dot);
+        }
         /// Opt-in, checked source construction without retained Document pools.
         pub fn FromEvents(comptime Dot: type) type {
             return @import("ir/event_lowering.zig").Bound(@This(), config, Dot);

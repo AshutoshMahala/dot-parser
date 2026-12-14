@@ -11,6 +11,13 @@ const lex = @import("lexer/lexer.zig");
 const Parts = @import("identifier_parts.zig").Parts;
 const syntax = @import("syntax.zig");
 
+/// A retained batch can be owned by the DOT check result or moved to an IR
+/// result. Both use the processor's own destructor for each returned child.
+pub fn releaseChildren(allocator: std.mem.Allocator, entries: anytype) void {
+    for (entries.items) |*entry| entry.result.deinit();
+    entries.deinit(allocator);
+}
+
 pub fn Profile(comptime api: type, comptime config: policy.Config, comptime Child: type) type {
     return ProfileForEncoding(.utf8, api, config, Child, void);
 }
@@ -45,6 +52,9 @@ pub fn ProfileForEncoding(comptime actual: support.encoding.Actual, comptime api
             if (@hasDecl(Child, "declared_source_encodings")) Child.declared_source_encodings else null,
         );
         pub const baseline = Binding.baseline;
+        const Reading = @import("profile.zig").InterpretationFor(api, Binding);
+        pub const Interpretation = Reading.Interpretation;
+        pub const interpretation = Reading.interpretation;
         pub const inspectSource = support.encoding.Inspector(source_capabilities).inspect;
         pub const runtime_policy = config.runtime_policy;
         pub const Policies = support.processor.PolicySet(.{ .dot = Outer, .markup = Child }).Policies;
@@ -271,10 +281,7 @@ pub fn ProfileForEncoding(comptime actual: support.encoding.Actual, comptime api
                 return self.dot.documentValid() and (!self.markup.requested or self.markup.allValid());
             }
             pub fn deinit(self: *@This(), allocator: std.mem.Allocator) void {
-                if (can_retain) {
-                    for (self._markup_results.items) |*child| child.result.deinit();
-                    self._markup_results.deinit(allocator);
-                }
+                if (can_retain) releaseChildren(allocator, &self._markup_results);
                 if (can_delay) self._delayed.pending.deinit(allocator);
                 self.dot.deinit(allocator);
                 self.* = undefined;
@@ -493,10 +500,7 @@ pub fn ProfileForEncoding(comptime actual: support.encoding.Actual, comptime api
                 context.allocator = allocator;
                 context.resources = options.markup_resources;
             }
-            errdefer if (can_retain) {
-                for (context.children.items) |*child| child.result.deinit();
-                context.children.deinit(allocator);
-            };
+            errdefer if (can_retain) releaseChildren(allocator, &context.children);
             if (can_process and requested and !retaining) context.workspace = ready.initWorkspace(allocator, options.markup_resources);
             defer if (can_process and requested and !retaining) context.workspace.deinit();
             var parsed = if (runtime_policy) blk: {

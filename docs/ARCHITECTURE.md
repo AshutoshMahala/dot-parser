@@ -199,7 +199,8 @@ encodings are read.
 | `representation.zig` | The compile-time choices (attributes, indexes, encodings) that decide a graph's type |
 | `execution_policy.zig` | IR execution settings (metering, cancellation), using the parser's names |
 | `resources.zig` | Limits, cancellation and work and memory counting for every IR operation |
-| `parse.zig` | `parse` and `parsePartial`: parse, check and build, then free the temporary document |
+| `parse.zig` | `parse`, `parsePartial` and `From(Dot)` share DOT admission, graph construction and temporary document cleanup |
+| `markup.zig` | Matches IR operands to retained child results by original source span, with borrowed and owned lifetimes |
 
 **Building the graph**
 

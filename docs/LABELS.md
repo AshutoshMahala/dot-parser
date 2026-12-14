@@ -108,7 +108,8 @@ the DOT and says nothing about the labels. `result.markup.requested` is then
 checked. Look at `requested` before relying on `allValid()`.
 With `retention.markup` on, you can
 [check chosen labels later](EDITORS.md#check-chosen-labels-later-in-the-same-result)
-and add them to this same result.
+and add them to this same result. If you also build a graph,
+[look up the retained tree on the original operand](IR.md#reuse-markup-results).
 
 Each label is checked as soon as the parser has read the whole value, before it
 reads any further. A value cut off by the end of the file isn't checked.
