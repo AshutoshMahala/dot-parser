@@ -179,7 +179,7 @@ fn Window(comptime Writer: type) type {
     };
 }
 
-const Candidate = struct {
+pub const Candidate = struct {
     bytes: [2]u8 = undefined,
     len: u2 = 0,
     overflow: bool = false,
@@ -192,7 +192,7 @@ const Candidate = struct {
         @memcpy(self.bytes[self.len..][0..bytes.len], bytes);
         self.len += @intCast(bytes.len);
     }
-    fn get(self: Candidate) ?Compass {
+    pub fn get(self: Candidate) ?Compass {
         if (self.overflow) return null;
         const text = self.bytes[0..self.len];
         inline for (std.meta.tags(Compass)) |tag| {

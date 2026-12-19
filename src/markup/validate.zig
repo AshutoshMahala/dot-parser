@@ -136,12 +136,21 @@ pub fn Validator(comptime fixed: ?policy.ValidationSettings, comptime cancellabl
 }
 
 pub fn ValidatorForEncoding(comptime actual: support.encoding.Actual, comptime fixed: ?policy.ValidationSettings, comptime cancellable: bool, comptime mode: policy.Mode) type {
+    return LabelValidator(actual, fixed, cancellable, mode, false);
+}
+
+fn SettingsWithFacts(comptime Rules: type) type {
+    return struct { rules: Rules, facts: *@import("ports.zig").Facts };
+}
+
+pub fn LabelValidator(comptime actual: support.encoding.Actual, comptime fixed: ?policy.ValidationSettings, comptime cancellable: bool, comptime mode: policy.Mode, comptime ports: bool) type {
     const enc = support.encoding.Reader(actual);
     return struct {
         fn canRead(document: *const syntax.Document) bool {
             return support.encoding.readerAccepts(actual, document.source_info.encoding);
         }
-        pub const Settings = if (fixed == null) policy.ValidationSettings else void;
+        const Rules = if (fixed == null) policy.ValidationSettings else void;
+        pub const Settings = if (ports) SettingsWithFacts(Rules) else Rules;
         pub const Hook = if (cancellable) ?support.execution.Cancellation else void;
         const has_encoding = if (fixed) |s| s.invalid_encoding != .off else true;
         const distinguish_ascii = actual == .utf8 and (if (fixed) |s| s.invalid_encoding != .off or s.names.severity != .off else true);
@@ -154,7 +163,7 @@ pub fn ValidatorForEncoding(comptime actual: support.encoding.Actual, comptime f
         // Expose fixed selections during semantic analysis, not just as an
         // optimizer inlining opportunity. Disabled passes must not instantiate.
         inline fn rules(settings: Settings) policy.ValidationSettings {
-            return if (fixed) |value| value else settings;
+            return if (fixed) |value| value else if (ports) settings.rules else settings;
         }
         fn initial(settings: Settings) Result {
             const s = rules(settings);
@@ -194,7 +203,7 @@ pub fn ValidatorForEncoding(comptime actual: support.encoding.Actual, comptime f
             // Keep the ASCII fallback out of the UTF-8 hot path. Inlining both
             // traversals changes register allocation in combined validation.
             if (distinguish_ascii and document.source_info.encoding == .ascii)
-                return @call(.never_inline, ValidatorForEncoding(.ascii, fixed, cancellable, mode).run, .{ document, scratch, sink, settings, hook });
+                return @call(.never_inline, LabelValidator(.ascii, fixed, cancellable, mode, ports).run, .{ document, scratch, sink, settings, hook });
             if (!enabled(settings)) return retainedCoverage(document, .{ .validity = .valid });
             var result = initial(settings);
             if (cancelled(&result, hook)) return result;
@@ -561,7 +570,21 @@ pub fn ValidatorForEncoding(comptime actual: support.encoding.Actual, comptime f
                 self.missing = true;
                 recordGap(self.result, at);
             }
+            pub fn misplaced(self: *@This(), span: Span, related: ?Span, table: bool, element: bool) bool {
+                // Text between table rows is ignored by the renderer. A
+                // misplaced element and a missing row have the same code.
+                if (ports and element) self.settings.facts.rejected = true;
+                if (ports and !element and !table) self.settings.facts.gap = true;
+                return self.report(span, related, if (table) .expected_rows else .expected_cells);
+            }
             pub fn finding(self: *@This(), span: Span, related: ?Span, problem: @import("graphviz_content.zig").Problem) bool {
+                if (ports) switch (problem) {
+                    .invalid_child, .expected_rows, .expected_cells, .misplaced_separator => self.settings.facts.rejected = true,
+                    else => self.settings.facts.gap = true,
+                };
+                return self.report(span, related, problem);
+            }
+            fn report(self: *@This(), span: Span, related: ?Span, problem: @import("graphviz_content.zig").Problem) bool {
                 return emit(self.result, self.sink, .{
                     .code = if (rules(self.settings).graphviz.invalid_content == .err) .invalid_content else .invalid_content_tolerated,
                     .span = span,
@@ -653,6 +676,7 @@ pub fn ValidatorForEncoding(comptime actual: support.encoding.Actual, comptime f
                 // reach its XML parser unchanged; explicit catalogs still win.
                 if (mode == .graphviz and attribute and rules(settings).references.severity == .off) selected.catalog = .xml_predefined;
                 if (selected.severity != .off and !definitions.knownReferenceEncoded(actual, selected.catalog, name.slice(source))) {
+                    if (ports) settings.facts.gap = true;
                     // Catalog finding starts at '&', before any name finding.
                     const at = span.start + amp;
                     if (!encodingThrough(source, at, offset, poller, result, sink, settings, hook)) return false;
@@ -670,6 +694,17 @@ pub fn ValidatorForEncoding(comptime actual: support.encoding.Actual, comptime f
         // tie ordering, without adding a forest walk to the default path.
         inline fn emitDuplicate(source: []const u8, name: Span, first: Span, offset: *Offset, poller: *Poller, result: *Result, sink: diagnostic.Sink, settings: Settings, hook: Hook) bool {
             if (!encodingThrough(source, name.start, offset, poller, result, sink, settings, hook)) return false;
+            if (ports) {
+                // Folding identified a collision. Check the exact spelling
+                // under the same validation poller, even for very long keys.
+                var i: u32 = 0;
+                while (i < name.len) : (i += enc.width) {
+                    if (!poller.check(result, hook)) return false;
+                    poller.consume(enc.width);
+                    if (enc.unit(source, name.start + i) != enc.unit(source, first.start + i)) break;
+                }
+                if (i == name.len) settings.facts.rejected = true else settings.facts.gap = true;
+            }
             const code: diagnostic.Code = if (rules(settings).duplicate_attribute == .err) .duplicate_attribute else .duplicate_attribute_tolerated;
             return emit(result, sink, .{ .code = code, .span = name, .related = first }, settings);
         }
@@ -706,6 +741,7 @@ pub fn ValidatorForEncoding(comptime actual: support.encoding.Actual, comptime f
             if (mode == .structural) return true;
             const severity = rules(settings).graphviz.unknown_element;
             if (severity == .off or owner != null) return true;
+            if (ports) settings.facts.rejected = true;
             if (!encodingThrough(source, name.start, offset, poller, result, sink, settings, hook)) return false;
             return emit(result, sink, .{ .code = if (severity == .err) .unknown_element else .unknown_element_tolerated, .span = name }, settings);
         }
@@ -743,7 +779,7 @@ pub fn ValidatorForEncoding(comptime actual: support.encoding.Actual, comptime f
         pub fn allocated(allocator: std.mem.Allocator, document: *const syntax.Document, sink: diagnostic.Sink, settings: Settings, hook: Hook) Result {
             if (!canRead(document)) return .{ .completion = .{ .unsupported_encoding = document.source_info.encoding } };
             if (distinguish_ascii and document.source_info.encoding == .ascii)
-                return @call(.never_inline, ValidatorForEncoding(.ascii, fixed, cancellable, mode).allocated, .{ allocator, document, sink, settings, hook });
+                return @call(.never_inline, LabelValidator(.ascii, fixed, cancellable, mode, ports).allocated, .{ allocator, document, sink, settings, hook });
             if (!enabled(settings)) return retainedCoverage(document, .{ .validity = .valid });
             var result = initial(settings);
             if (cancelled(&result, hook)) return result;
@@ -757,7 +793,7 @@ pub fn ValidatorForEncoding(comptime actual: support.encoding.Actual, comptime f
         pub fn reusing(allocator: std.mem.Allocator, document: *const syntax.Document, keys: *std.ArrayList(AttributeKeyScratch), sink: diagnostic.Sink, settings: Settings, hook: Hook) Result {
             if (!canRead(document)) return .{ .completion = .{ .unsupported_encoding = document.source_info.encoding } };
             if (distinguish_ascii and document.source_info.encoding == .ascii)
-                return @call(.never_inline, ValidatorForEncoding(.ascii, fixed, cancellable, mode).reusing, .{ allocator, document, keys, sink, settings, hook });
+                return @call(.never_inline, LabelValidator(.ascii, fixed, cancellable, mode, ports).reusing, .{ allocator, document, keys, sink, settings, hook });
             if (!enabled(settings)) return retainedCoverage(document, .{ .validity = .valid });
             var result = initial(settings);
             if (cancelled(&result, hook)) return result;

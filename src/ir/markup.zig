@@ -8,13 +8,13 @@ const composition = @import("../dot/composition.zig");
 pub const AssociationError = error{ SourceMismatch, EncodingMismatch, InvalidOperand };
 pub const BindError = error{ SourceMismatch, EncodingMismatch, DocumentUnavailable, MarkupRetentionDisabled };
 
-fn checkSource(owner: anytype, other: anytype) error{ SourceMismatch, EncodingMismatch }!void {
+pub fn checkSource(owner: anytype, other: anytype) error{ SourceMismatch, EncodingMismatch }!void {
     if (owner.source.ptr != other.source.ptr or owner.source.len != other.source.len) return error.SourceMismatch;
     if (owner.source_info.encoding != other.source_info.encoding) return error.EncodingMismatch;
 }
 
 // Partial values refer to a distinct graph type with coverage data.
-fn core(graph: anytype) if (@hasField(@TypeOf(graph.*), "_data")) *const @FieldType(@TypeOf(graph.*), "_data") else @TypeOf(graph) {
+pub fn core(graph: anytype) if (@hasField(@TypeOf(graph.*), "_data")) *const @FieldType(@TypeOf(graph.*), "_data") else @TypeOf(graph) {
     return if (@hasField(@TypeOf(graph.*), "_data")) &graph._data else graph;
 }
 
@@ -53,6 +53,7 @@ pub fn For(comptime Host: type) type {
     const Checked = Host.CheckResult;
     const can_delay = @FieldType(Checked, "_delayed") != void;
     return struct {
+        pub const Ports = @import("label_ports.zig").For(Host);
         pub const Lookup = union(enum) {
             not_markup,
             not_requested,
@@ -68,6 +69,10 @@ pub fn For(comptime Host: type) type {
 
         pub const Borrowed = struct {
             owner: *const Checked,
+            const Direct = Ports.Methods(@This());
+            pub const resolveTailPort = Direct.resolveTailPort;
+            pub const resolveHeadPort = Direct.resolveHeadPort;
+            pub const portMatches = Direct.portMatches;
 
             /// Re-read the owner after each selection or processing operation.
             /// An entry pointer is valid only until the next mutation or deinit.
@@ -100,6 +105,7 @@ pub fn For(comptime Host: type) type {
             entries: std.ArrayList(Entry),
             enabled: bool,
             retained: bool,
+            _port_context: @FieldType(Checked, "_port_context"),
 
             pub fn take(allocator: std.mem.Allocator, checked: *Checked) @This() {
                 const entries = checked._markup_results;
@@ -109,6 +115,7 @@ pub fn For(comptime Host: type) type {
                     .entries = entries,
                     .enabled = enabled(checked),
                     .retained = checked._markup_retained,
+                    ._port_context = if (entries.items.len != 0) checked._port_context else undefined,
                 };
             }
             pub fn deinit(self: *@This()) void {

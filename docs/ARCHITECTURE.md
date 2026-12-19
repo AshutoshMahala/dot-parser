@@ -169,6 +169,7 @@ encodings are read.
 | `graphviz_content.zig` | Graphviz's label content rules: which elements may contain which (unreleased) |
 | `graphviz_value.zig` | Graphviz attribute value and required-attribute checks (unreleased) |
 | `graphviz_entities.zig` | HTML 4 named references, for Graphviz mode (unreleased) |
+| `ports.zig` | Optional Graphviz declaration cursor, eligibility facts and borrowed table or cell views |
 | `logical.zig` | Logical reader for markup text and attribute values, for string checks (unreleased) |
 | `typo.zig` | Compares closing-tag names for typo recovery |
 
@@ -246,6 +247,7 @@ encodings are read.
 | `query_storage.zig` | Caller-owned scratch for edge streaming and attribute listing |
 | `values.zig` | Value views: spelling, kind, parts and joined text |
 | `ports.zig` | `tailport` and `headport` values from written `a:p` endpoints |
+| `label_ports.zig` | Bounded lookup of effective edge ports in retained labels, including partial evidence and match streams |
 | `port_views.zig` | Views of a written port, and Graphviz's reading of it |
 
 **Edges**

@@ -20,7 +20,8 @@ pub fn Profile(comptime api: type, comptime config: policy.Config, comptime caps
         pub const validatePolicy = Base.validatePolicy;
         pub const Diagnostic = api.Diagnostic;
         pub const DiagnosticSink = api.DiagnosticSink;
-        pub const CheckResult = api.FragmentResult;
+        pub const CheckResult = Base.CheckResult;
+        pub const PortProvider = Base.PortProvider;
         pub const InputError = api.Fragment.Error || enc.InputError || Policies.Error;
         const OperationError = enc.InputError || Policies.Error;
         fn Checked(comptime T: type) type {
@@ -77,7 +78,7 @@ pub fn Profile(comptime api: type, comptime config: policy.Config, comptime caps
                 const ready: Base.Prepared = .{ .policies = self.policies, .cancellation = self.cancellation };
                 return .{ .base = ready.initWorkspace(allocator, resources), .encoding = self.encoding };
             }
-            pub fn parseAndValidate(self: @This(), allocator: std.mem.Allocator, input: api.Fragment, sink: api.DiagnosticSink, resources: api.ParseResources) InputError!api.FragmentResult {
+            pub fn parseAndValidate(self: @This(), allocator: std.mem.Allocator, input: api.Fragment, sink: api.DiagnosticSink, resources: api.ParseResources) InputError!CheckResult {
                 const info = try enc.select(caps, input.bytes, self.encoding);
                 switch (info.encoding) {
                     inline else => |actual| if (comptime caps.allows(actual)) {
@@ -158,7 +159,7 @@ pub fn Profile(comptime api: type, comptime config: policy.Config, comptime caps
             const ready = if (runtime_policy) try Base.prepare(dispatch.options(Base.Options, options)) else Base.prepare(dispatch.options(Base.Options, options));
             return .{ .policies = ready.policies, .cancellation = ready.cancellation, .encoding = options.encoding };
         }
-        pub fn parseAndValidate(allocator: std.mem.Allocator, input: api.Fragment, sink: api.DiagnosticSink, options: ParseOptions) InputError!api.FragmentResult {
+        pub fn parseAndValidate(allocator: std.mem.Allocator, input: api.Fragment, sink: api.DiagnosticSink, options: ParseOptions) InputError!CheckResult {
             const ready = if (runtime_policy) try prepare(dispatch.options(Options, options)) else prepare(dispatch.options(Options, options));
             return ready.parseAndValidate(allocator, input, sink, .{ .scratch_allocator = options.scratch_allocator });
         }

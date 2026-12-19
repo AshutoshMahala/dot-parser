@@ -25,9 +25,9 @@ subgraph membership, resolves effective attributes, streams or builds edges,
 works on unfinished files, runs in small steps or in fixed memory, and has
 optional indexes and adjacency. Still to do:
 
-- **Label ports.** Checking that a port such as `a:p` exists in the node's
-  label, and linking the port to that part of the label. Today a port is only
-  a value (`tailport`, `headport`).
+- **Record labels.** [Label port lookup](IR.md#resolve-label-ports) supports
+  Graphviz tables and cells. The `record` and `Mrecord` shapes still need a
+  provider for record fields.
 - **More event-based graph construction.** `IR.FromEvents(Dot).parse` and
   `parsePartial` are available without a retained Document, with optional
   observer forwarding, fixed storage and UTF-8/ASCII shared-budget sessions.

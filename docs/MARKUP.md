@@ -610,6 +610,31 @@ follow the same [checklist as for DOT](POLICIES.md#untrusted-input).
 Validating a parsed tree doesn't use these limits, and validation can't run in
 small steps yet.
 
+## Label port eligibility
+
+To [resolve an effective edge port](IR.md#resolve-label-ports), select
+`markup.Profile(.{ .ports = true })` and keep DOT's markup results.
+The provider scans complete `TABLE` and `TD` headers in source order.
+Each declaration uses the original attribute and element. References and
+attribute whitespace follow the settings used to check that fragment,
+including overrides from a delayed batch.
+
+The provider needs a complete Graphviz tree and coverage of element names,
+content, duplicate attributes and references. A disabled or unfinished
+prerequisite can leave the answer unknown. Structural mode has no Graphviz
+port rules. A partial tree can still provide provisional matches.
+
+| Evidence | Effect on the declaration search |
+| --- | --- |
+| Unknown element, illegal element placement or a repeated attribute with the same spelling on one header | Reject the label, even when reported as a warning. |
+| `PORT="p" port="q"` on one header | Keep both declarations provisional. The override is unresolved. |
+| `p` and `P` on different cells | Both match. A complete search reports ambiguity. |
+| Ignored attribute, invalid `BORDER` or literal text between otherwise valid table rows | These findings alone leave ports usable if the required checks finish. |
+
+These facts are collected during the existing checks. Diagnostic filtering and
+the aggregate error count don't decide eligibility. Turning ports on doesn't
+add validation rules or automatic missing-port diagnostics.
+
 ## Settings
 
 A markup profile works like a DOT profile:
@@ -619,6 +644,7 @@ A markup profile works like a DOT profile:
 | `.policy` | The compiled settings. Fields you leave out keep their defaults. |
 | `.runtime_policy` | `true` lets each call pass a `.policy` patch in its options. Default `false`. |
 | `.source_encodings` | Which [source encodings](ENCODINGS.md) to read. Default: UTF-8 only. |
+| `.ports` (unreleased) | Enable the [Graphviz port provider](#label-port-eligibility) on owned results. Default `false`. |
 | `.processors` (unreleased) | `.string` binds a string checker for [string checks](STRINGS.md#attribute-processing-in-dot-and-markup) on attribute values. |
 
 | Preset | What it is |

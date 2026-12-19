@@ -129,6 +129,11 @@ pub fn ProfileForEncoding(comptime actual: support.encoding.Actual, comptime api
                 return self.requested and self.complete and self.stop == null and self.valid == self.visited;
             }
         };
+        pub const PortProvider = if (can_retain and @hasDecl(Child, "PortProvider")) Child.PortProvider else void;
+        const PortContext = if (PortProvider != void) PortProvider.Context else void;
+        fn portContext(ready: *const Child.Prepared) PortContext {
+            return if (PortContext == void) {} else PortProvider.capture(ready);
+        }
         pub const MarkupResult = if (actual != .utf8) Canonical.MarkupResult else if (can_retain) struct {
             /// Whole raw DOT operand (including its outer angle brackets).
             envelope: support.location.Span,
@@ -149,6 +154,7 @@ pub fn ProfileForEncoding(comptime actual: support.encoding.Actual, comptime api
             dot: api.CheckResult,
             markup: MarkupReport,
             _markup_results: if (can_retain) std.ArrayList(MarkupResult) else void = if (can_retain) .empty else {},
+            _port_context: PortContext = if (PortContext == void) {} else undefined,
             _markup_retained: bool = false,
             _delayed: if (can_delay) Delayed else void,
 
@@ -430,6 +436,7 @@ pub fn ProfileForEncoding(comptime actual: support.encoding.Actual, comptime api
             const ready = if (@typeInfo(@TypeOf(preparing)) == .error_union) try preparing else preparing;
             if (!result.markup.requested) return;
             result._delayed.closed = true;
+            result._port_context = portContext(&ready);
             var context: Context = .{
                 .sink = diagnostics,
                 .retaining = true,
@@ -537,6 +544,7 @@ pub fn ProfileForEncoding(comptime actual: support.encoding.Actual, comptime api
                 },
                 .markup = context.report,
                 ._markup_results = context.children,
+                ._port_context = if (retaining) portContext(&ready) else undefined,
                 ._markup_retained = retaining,
                 ._delayed = if (can_delay) .{
                     .mode = if (runtime_policy) effective.parsing.markup else baseline.parsing.markup,

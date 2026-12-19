@@ -74,6 +74,11 @@ pub fn From(comptime Profile: type, comptime config: ir_api.Config, comptime Dot
         pub const MarkupLookup = Bridge.Lookup;
         pub const AssociationError = association.AssociationError;
         pub const MarkupBinding = Bridge.Borrowed;
+        pub const PortTarget = Bridge.Ports.Target;
+        pub const PortBinding = Bridge.Ports.Binding;
+        const Sessions = Bridge.Ports.Sessions(config);
+        pub const resolvePortSession = Sessions.resolvePortSession;
+        pub const portMatchesSession = Sessions.portMatchesSession;
 
         /// Borrows a checked owner, including its live delayed selection.
         pub fn bindMarkup(graph: anytype, checked: *const Dot.CheckResult) association.BindError!MarkupBinding {
@@ -135,6 +140,11 @@ fn Source(comptime Profile: type, comptime config: ir_api.Config, comptime Dot: 
                     if (!can_retain) return null;
                     return if (self._children.retained) self._children.entries.items else null;
                 }
+                const Direct = Bridge.Ports.Methods(@This());
+                pub const resolveTailPort = Direct.resolveTailPort;
+                pub const resolveHeadPort = Direct.resolveHeadPort;
+                pub const portMatches = Direct.portMatches;
+
                 /// Borrows a retained result. Never invokes a processor.
                 pub fn lookupMarkup(self: *const @This(), part: anytype) (association.BindError || association.AssociationError)!Bridge.Lookup {
                     if (!can_retain) return error.MarkupRetentionDisabled;

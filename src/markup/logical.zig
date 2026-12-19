@@ -13,6 +13,16 @@ pub const Options = struct {
     normalize_attribute_whitespace: bool = false,
 };
 
+/// Graphviz expands HTML4 names in text only. Attribute readers share
+/// the XML fallback unless the caller chose an explicit reference catalog.
+pub fn attributeOptions(settings: policy.Effective) Options {
+    return .{
+        .references = if (settings.mode == .graphviz and settings.validation.references.severity == .off) .xml_predefined else settings.validation.references.catalog,
+        .malformed_reference = settings.syntax.malformed_reference,
+        .normalize_attribute_whitespace = settings.mode == .graphviz,
+    };
+}
+
 pub fn Reader(comptime actual: support.encoding.Actual) type {
     const E = support.encoding.Reader(actual);
     return struct {

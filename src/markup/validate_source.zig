@@ -78,9 +78,13 @@ pub fn ValidatorForEncoding(comptime actual: support.encoding.Actual, comptime b
 }
 
 pub fn ValidatorForInputEncoding(comptime actual: support.encoding.Actual, comptime backend: policy.ScannerBackend, comptime fixed: ?policy.Effective, comptime cancellable: bool, comptime mode: policy.Mode, comptime framing: lexer.Framing) type {
+    return LabelValidator(actual, backend, fixed, cancellable, mode, framing, false);
+}
+
+pub fn LabelValidator(comptime actual: support.encoding.Actual, comptime backend: policy.ScannerBackend, comptime fixed: ?policy.Effective, comptime cancellable: bool, comptime mode: policy.Mode, comptime framing: lexer.Framing, comptime ports: bool) type {
     const enc = support.encoding.Reader(actual);
     const V = validation.ValidatorForEncoding(actual, if (fixed) |f| f.validation else null, cancellable, mode);
-    const Local = validation.ValidatorForEncoding(actual, if (fixed) |f| localSettings(f.validation) else null, cancellable, mode);
+    const Local = validation.LabelValidator(actual, if (fixed) |f| localSettings(f.validation) else null, cancellable, mode, ports);
     const values_enabled = mode == .graphviz and (if (fixed) |f| f.validation.graphviz.invalid_value != .off else true);
     return struct {
         const Self = @This();
@@ -104,6 +108,13 @@ pub fn ValidatorForInputEncoding(comptime actual: support.encoding.Actual, compt
             lexical_gap: if (mode == .graphviz) bool else void = if (mode == .graphviz) false else {},
             attribute_gap: if (mode == .graphviz) bool else void = if (mode == .graphviz) false else {},
             value_gap: if (mode == .graphviz) bool else void = if (mode == .graphviz) false else {},
+
+            facts: if (ports) *@import("ports.zig").Facts else void = if (ports) undefined else {},
+
+            inline fn local(self: *@This()) Local.Settings {
+                const rules = if (fixed == null) localSettings(self.settings.validation) else {};
+                return if (ports) .{ .rules = rules, .facts = self.facts } else rules;
+            }
 
             inline fn needsHeader(self: *@This()) bool {
                 const v = effective(self.settings).validation;
@@ -140,12 +151,12 @@ pub fn ValidatorForInputEncoding(comptime actual: support.encoding.Actual, compt
             // wrapper around the shared poller regresses dense short scopes.
             // Keep the validation kernels themselves under optimizer control.
             inline fn checkScope(self: *@This(), scope: scopes.Scope, keys: []validation.AttributeKeyScratch) bool {
-                return self.merge(Local.runScopePolled(self.source, scope, .{ .attribute_keys = keys }, self.sink, if (fixed == null) localSettings(self.settings.validation) else {}, self.hook, &self.poller, false));
+                return self.merge(Local.runScopePolled(self.source, scope, .{ .attribute_keys = keys }, self.sink, self.local(), self.hook, &self.poller, false));
             }
             inline fn checkAttributeVocabulary(self: *@This(), name: Span) bool {
                 if (mode == .structural) return true;
                 if (effective(self.settings).validation.graphviz.invalid_attribute == .off) return true;
-                return self.merge(Local.runAttributeVocabularyTrusted(self.source, self.header.?.name, name, self.sink, if (fixed == null) localSettings(self.settings.validation) else {}, self.hook, &self.poller));
+                return self.merge(Local.runAttributeVocabularyTrusted(self.source, self.header.?.name, name, self.sink, self.local(), self.hook, &self.poller));
             }
             fn recordGap(self: *@This(), at: u32) void {
                 if (mode == .graphviz) self.lexical_gap = true;
@@ -170,7 +181,7 @@ pub fn ValidatorForInputEncoding(comptime actual: support.encoding.Actual, compt
                     self.header = null;
                     self.buffers.attributes.clearRetainingCapacity();
                 }
-                if (!self.needsHeader()) return !values_enabled or !complete or self.merge(Local.runHeaderTrusted(self.source, h.name, self.header_facts, self.sink, if (fixed == null) localSettings(self.settings.validation) else {}));
+                if (!self.needsHeader()) return !values_enabled or !complete or self.merge(Local.runHeaderTrusted(self.source, h.name, self.header_facts, self.sink, self.local()));
                 const keys: []validation.AttributeKeyScratch = if (effective(self.settings).validation.duplicate_attribute == .off) &.{} else self.buffers.prepare() catch |err|
                     return self.storageFailure(err, .attribute_keys, h.name, @intCast(self.buffers.attributes.items.len), @intCast(self.buffers.keys.items.len));
                 return self.checkScope(.{ .opening_header = .{
@@ -195,7 +206,7 @@ pub fn ValidatorForInputEncoding(comptime actual: support.encoding.Actual, compt
                                 return self.storageFailure(err, .header_attributes, t.name, @as(u32, @intCast(self.buffers.attributes.items.len)) + 1, @intCast(self.buffers.attributes.capacity));
                         } else {
                             if (!self.checkAttributeVocabulary(t.name)) return false;
-                            if (values_enabled and !self.merge(Local.runValueTrusted(self.source, self.header.?.name, t.name, t.span, &self.header_facts, self.sink, if (fixed == null) localSettings(self.settings.validation) else {}, self.hook, &self.poller))) return false;
+                            if (values_enabled and !self.merge(Local.runValueTrusted(self.source, self.header.?.name, t.name, t.span, &self.header_facts, self.sink, self.local(), self.hook, &self.poller))) return false;
                             if (!self.checkScope(.{ .attribute_name = t.name }, &.{})) return false;
                             return self.checkScope(.{ .attribute_value = .{ .start = t.span.start + enc.width, .len = t.span.len - 2 * enc.width } }, &.{});
                         }
@@ -308,6 +319,13 @@ pub fn ValidatorForInputEncoding(comptime actual: support.encoding.Actual, compt
         };
         pub fn run(source: []const u8, storage: Scratch, sink: diagnostic.Sink, settings: Settings, hook: Hook) Result {
             var driver: Driver = .{ .source = source, .sink = sink, .settings = settings, .hook = hook, .buffers = .init(storage, null) };
+            return driver.run();
+        }
+        /// A malformed fragment cannot establish complete coverage, but
+        /// independent local checks can still establish decisive rejection.
+        pub fn allocatedLabel(allocator: std.mem.Allocator, source: []const u8, sink: diagnostic.Sink, settings: Settings, hook: Hook, facts: *@import("ports.zig").Facts) Result {
+            var driver: Driver = .{ .source = source, .sink = sink, .settings = settings, .hook = hook, .buffers = .init(.{}, allocator), .facts = facts };
+            defer driver.buffers.deinit();
             return driver.run();
         }
         pub fn allocated(allocator: std.mem.Allocator, source: []const u8, sink: diagnostic.Sink, settings: Settings, hook: Hook) Result {

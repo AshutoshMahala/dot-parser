@@ -109,6 +109,44 @@ To let DOT keep each label's result, also declare:
   settings is a compile error, and in per-call settings the call returns
   `error.MarkupRetentionUnsupported`.
 
+### Optional port provider
+
+A processor with [owned results](#optional-owned-results) can expose a
+`pub const PortProvider` type for [IR port lookup](IR.md#resolve-label-ports).
+The IR supplies the effective port name and selects the label operands.
+The provider describes declarations in a single retained operand.
+Use `dot.processor` for `Fragment`, `PortComparison`, `PortStep` and
+`PortAvailability`.
+
+| Provider member | Contract |
+| --- | --- |
+| `comparison` | Compile-time `.case_sensitive` or `.ascii_case_insensitive` over decoded scalars |
+| `accepts_concatenation` | If true, the IR visits each markup operand in source order. Otherwise it only visits a standalone markup label. |
+| `Context` | Use `void` for fixed rules. Otherwise supply `capture(*const Prepared) Context` for an immutable copy of the actual batch settings. |
+| `init(*const CheckResult, Fragment, Context) Cursor` | Open a cursor on the retained result and its input. |
+| `Cursor.step(*Cursor) PortStep` | Return `.pending` after one bounded advance, `.{ .declaration = .{ .id = id, .name = span } }` or `.{ .end = status }`. |
+| `Declaration` and `declaration(*const CheckResult, u32) ?Declaration` | Return a borrowed view for an emitted ID. A null view for that ID is an error. |
+| `Reader(comptime actual: dot.encoding.Actual) type` | Choose a logical reader whose `step()` returns `dot.logical.Step`. |
+| `reader(comptime actual: dot.encoding.Actual, Fragment, Context) Fragment.Error!Reader(actual)` | Open it on the inner name fragment. The IR may replay the same name to confirm a hash match. |
+
+Emit each declaration once with a stable ID local to this result. Name spans
+are disjoint, in source order, aligned to code units and relative to the
+operand's inner bytes. Exclude quotes. Invalid spans, failed reader admission
+or unknown IDs return `error.InvalidPortProvider`. A decoding failure while
+reading a name leaves the answer uncertain.
+
+Finish with `.available` only when the entire search is trustworthy.
+Use `.rejected` for a proven invalid label, `.incomplete` for missing evidence
+and `.unsupported` for a mode you can't interpret. Earlier matches remain
+provisional until the final status is known.
+
+Use movable inline state without allocations or I/O. Keep initialization
+and declaration lookup constant time. Each cursor and
+reader step must make bounded progress so the caller can pause or cancel.
+Never borrow a temporary prepared object in `Context`. The built-in
+[Graphviz provider](../src/markup/ports.zig) and the small `Slots` processor in
+[the tests](../tests/ir_label_ports.zig) show both comparison modes.
+
 ### Supporting other source encodings
 
 > **Available since 0.5.0.** Only needed if the DOT profile reads

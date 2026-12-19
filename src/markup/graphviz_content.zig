@@ -131,7 +131,7 @@ pub fn Checker(comptime actual: support.encoding.Actual) type {
                             if (!context.finding(span, name, .misplaced_separator)) return false;
                         }
                         separator = span;
-                    } else if (!context.finding(span, name, if (parent_tag == .TABLE) .expected_rows else .expected_cells)) return false;
+                    } else if (!context.misplaced(span, name, parent_tag == .TABLE, kind != null)) return false;
                     continue;
                 }
 

@@ -16,6 +16,10 @@ statements after an error, too.
 
 ### Added
 
+- **[Label port lookup](docs/IR.md#resolve-label-ports).** Opt in with
+  `markup.Profile(.{ .ports = true })` and DOT markup retention. Resolve a
+  tail or head to its table or cell, stream matches or run either query in
+  small steps. Custom processors can provide their own declarations.
 - **Markup results in the graph layer.** `IR.From(Dot)` builds complete or
   partial graphs with your DOT profile. Use `result.lookupMarkup(part)` to
   visit retained label trees or `Source.bindMarkup` to borrow existing

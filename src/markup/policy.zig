@@ -89,6 +89,8 @@ pub const Effective = struct {
 };
 pub const ParseSettings = struct { cancellation_interval: u32 = 1, retain_partial: bool = false, limits: Limits = .{}, syntax: SyntaxSettings = .{}, fixes: Fixes = .all, unsupported: Unsupported = .err, on_error: OnError = .collect, closing_tag_recovery: ClosingTagRecovery = .one_edit };
 pub const Config = struct {
+    /// Retain eligibility for optional, allocation-free label port queries.
+    ports: bool = false,
     policy: Policy = .{},
     runtime_policy: bool = false,
     /// Compile-time input readers, not a runtime policy patch.

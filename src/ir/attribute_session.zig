@@ -14,6 +14,12 @@ const none = attrs.none;
 const scratch = @import("query_storage.zig");
 const Winner = scratch.Winner;
 
+/// The enclosing operation supplies one work counter and cancellation
+/// countdown across all nested single-key lookups.
+pub fn stepEmbedded(query: anytype) r.Error!void {
+    try query.step();
+}
+
 pub fn Bound(comptime Graph: type, comptime caps: encoding.Capabilities, comptime all: bool, comptime config: anytype) type {
     return WithStorage(Graph, caps, all, config, false);
 }

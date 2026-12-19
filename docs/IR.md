@@ -95,6 +95,7 @@ What `dot.ir.parse` does:
 | Walk the edges at each node | [Walk the edges at a node](#walk-the-edges-at-a-node) |
 | Read attribute values, defaults and ports | [Read effective attributes](#read-effective-attributes) |
 | Walk a label tree that DOT already checked | [Reuse markup results](#reuse-markup-results) |
+| Follow an edge port into a table or cell | [Resolve label ports](#resolve-label-ports) |
 | Keep only topology, add indexes, read UTF-16/32 | [Choose what the graph keeps](#choose-what-the-graph-keeps) |
 | Build the graph from a Document I already parsed | [Lower a Document you already have](#lower-a-document-you-already-have) |
 | Build directly from DOT events without a retained Document | [Build from events](#build-from-events) |
@@ -1082,8 +1083,9 @@ attributes. The written syntax is kept, and no fake assignments are added to
 - Only ports are mapped to the first edge's orientation. On a self-loop, the left
   and right ports stay tail and head.
 - In a chain, a middle endpoint's port applies to both links next to it.
-- Port names are case-sensitive logical DOT names. They aren't parsed as markup
-  or checked as compass points. A lone `:n` stays the string `n`.
+- The effective value preserves the logical DOT name and its case. A lone
+  `:n` stays the string `n`. The [label provider](#resolve-label-ports)
+  decides how to compare names when you ask for a declaration.
 - A port-derived value has `.kind() == .string`, `.value = .port` and one string
   operand. `raw()`/`span()` cover from the first port name through the second,
   including quotes, `+`, comments and the colon between, but not the node or the
@@ -1142,6 +1144,91 @@ if (try edge.tailPort()) |port| {
 - This resolves endpoint values only. It doesn't parse labels, check that a
   named port exists, or compute geometry. Every connection keeps its written
   ports even when an explicit attribute overrides them.
+
+### Resolve label ports
+
+In `a:output -> b`, which cell declares `output`? Enable ports on the markup
+profile and keep the checked labels. The node can inherit its label or declare
+it after the edge.
+
+```zig
+const Dot = dot.Profile(.{
+    .processors = .{ .markup = markup.Profile(.{ .ports = true }) },
+    .policy = .{ .retention = .{ .markup = true } },
+});
+const Source = dot.ir.Lowering(.{}).From(Dot);
+```
+
+For an edge from `result.ir()`, use `try result.resolveTailPort(edge, .{})`
+for `edge.from()` or `try result.resolveHeadPort(edge, .{})` for `edge.to()`.
+Both follow the effective port in the edge's stored orientation. They work on
+streamed and materialized edge views with attributes, complete or partial.
+See [graph_label_ports.zig](../examples/graph_label_ports.zig) for a full loop.
+
+| `Source.PortBinding` | Meaning |
+| --- | --- |
+| `.absent` | The effective port is absent or empty. There's no label search. |
+| `.resolved` | One declaration. Use `target.declaration().element()` for the table or cell and `.attribute()` on the declaration for its `PORT`. |
+| `.ambiguous` | Several declarations. `first` and `second` are the first two matches in source order. |
+| `.compass` | No declaration matched and the request was a lone compass spelling. |
+| `.missing` | A complete search found no matching port or compass. |
+| `.unknown` | The evidence can't settle the answer. Inspect `reason`, optional original `span`, partial-graph `uncertainty` and first provisional match `retained`. |
+
+The built-in provider searches `TABLE` and `TD` in the node's **effective
+standalone markup label**. A missing label, a string or a concatenation
+contributes no declarations. It compares decoded names with ASCII case
+folding, keeping spaces and non-ASCII case. For example, `a:output` matches
+`PORT="Output"`. A declared `N` wins over the compass candidate in `a:n`.
+Compass fallback is case-sensitive and only applies without a colon.
+`a:p:n` looks up `p`. Inspect the suffix separately with `graphvizParts()`.
+
+Use `.unknown` to distinguish a pending or unrequested label from a missing
+port. A stopped batch can leave the label unavailable. Rejected or incomplete
+markup, unreadable names, an empty prefix such as `":n"` and unsupported
+shapes (`record`, `Mrecord`) can also block resolution. On a partial graph,
+a gap affecting orientation, the winning port, shape or label keeps the answer
+uncertain. An unrelated syntax error needn't stop a lookup. See
+[eligibility](MARKUP.md#label-port-eligibility) for the checks that matter.
+
+To visit **all** matches, including provisional ones, drain the iterator.
+
+```zig
+var matches = try result.portMatches(edge, .tail, .{});
+defer matches.deinit();
+while (try matches.next()) |target| {
+    const span = target.nameSpan();
+    std.debug.print("PORT at byte {d}\n", .{span.start});
+}
+std.debug.print("final answer {t}\n", .{matches.binding().?});
+```
+
+Only successful exhaustion publishes `binding()`. The iterator never parses
+a label, emits diagnostics, builds an index or expands an endpoint set.
+It scans the selected label on each call with no heap scratch. For custom
+processors see [the provider contract](CUSTOM_PROCESSORS.md#optional-port-provider).
+
+**Ownership.** `target.nameSpan()` covers the original name without quotes.
+`target.envelope()` covers the whole DOT operand. Both use original file byte
+offsets. The declaration's tree views use fragment-local offsets. Targets
+borrow the retained entries and outlive the iterator. Keep the owner, source,
+graph and any materialized edges alive and unmoved during a query.
+
+For [delayed processing](#reuse-markup-results), use the same calls on
+`const labels = try Source.bindMarkup(&graph, &checked);`. Finish the query
+before changing `checked`. Start a fresh lookup after processing and reacquire
+any targets. The binding accepts compatible graphs over the same source
+buffer and encoding. An owning result requires its own graph. Disabled
+retention, a foreign graph or invalid provider data give errors.
+
+**Bounded work.** Direct calls take the usual IR limits and cancellation hook.
+For [small steps](#small-steps-and-cancelling), use
+`try Source.resolvePortSession(&result, edge, .tail, .{})` or
+`try Source.portMatchesSession(&result, edge, .head, .{})`. Pass `&labels`
+for a borrowed binding. The session shares one budget across attribute
+lookups, operand scanning, association, decoding and comparison. The match
+session yields `target` and tracks `matches_emitted`. Both finish with the
+same binding or a terminal failure. Cancellation and work exhaustion never
+turn into `.missing`.
 
 ### Read edge attributes in bulk
 
@@ -2260,6 +2347,11 @@ Attribute sessions: hashing up to 64 key bytes, decoding one name or glue unit o
 pending UTF-8 byte, one table, map, membership or coverage probe, one
 contribution or attribute visit, setting up one winner, or one small phase step.
 
+Label port sessions use one single-key attribute step, bounded name step,
+operand lookup probe, cursor or reader step, target check, scalar comparison
+or phase transition per credit. Rechecking a possible hash match spends
+credits under the same limit.
+
 Long names, comments in concatenations, rehashing, scope-default overlays,
 reopened membership and partial checks all pause at budget 1. Hash matches are
 still confirmed by comparing names.
@@ -2321,7 +2413,7 @@ graph sizes. There is no "zero means unlimited".
 
 ### Errors
 
-All IR operations use `dot.ir.Error`:
+Core graph operations use `dot.ir.Error`.
 
 | Error | Meaning |
 | --- | --- |
@@ -2345,6 +2437,9 @@ Also: `error.InvalidCancellationInterval` (runtime policy with interval 0),
 `error.NotReady` / `error.AlreadyTaken` from `takeResult()`.
 Event construction's `EventIR.Error` also includes the bound DOT profile's
 source-admission and policy errors.
+[Label port queries](#resolve-label-ports) also check the markup owner,
+source and encoding. A processor that emits an invalid declaration or
+cannot open its own name reader gives `error.InvalidPortProvider`.
 
 ### What each operation costs
 
@@ -2358,6 +2453,7 @@ source-admission and policy errors.
 | `contains` | Nothing | Bodies in the snapshot × a binary search |
 | `scopeMembership` | Nothing | Scans occurrences (or the index); for every scope, can be quadratic |
 | Streamed edge `attribute(key)` | Nothing | Non-strict: its own connection. Strict: all connections and membership. Repeating for every edge can cost edges × connections. |
+| [Label port lookup](#resolve-label-ports) | Nothing | Effective port, shape and label queries, a scan of the selected label and its declarations, and exact comparisons of possible matches. Each query repeats this work. |
 | Strict undirected compact `tailPort()` / `headPort()` | Nothing | Can repeat first-contribution searches: O(C²) for C connections, and can exhaust `max_work` on modest output. Materialize for bulk access. |
 | Node, scope, edge `attributes(options)` | Strict edges: 12 bytes per edge key | Scans the key catalog; a strict edge scans its contributions once |
 | `edgeIterator` | Member buffers and marks; strict pairs | Visits every candidate pair, duplicates included |
@@ -2417,7 +2513,7 @@ Measured numbers are in [Performance](PERFORMANCE.md).
 | `capabilities`, `Node`, `Connection`, `Graph`, `PartialGraph` | This profile's choices and types |
 | `parse`, `parsePartial`, `ParseOptions`, `ParseResult`, `PartialResult` | One-call parsing with this profile |
 | `lowerComplete`, `lowerPartial` | Lower a Document |
-| `From(Dot)` | Build with a bound DOT profile and [reuse markup results](#reuse-markup-results) |
+| `From(Dot)` | Build with a bound DOT profile and [reuse markup results](#reuse-markup-results), including [label port queries](#resolve-label-ports) |
 | `FromEvents(Dot)` | Bind complete/partial construction, fixed storage and UTF-8/ASCII sessions to a DOT event profile; see [Build from events](#build-from-events) |
 | `loweringSession`, `partialLoweringSession`, `LoweringSession`, `PartialLoweringSession` | Lower in small steps |
 | `lowerCompleteIn`, `lowerPartialIn`, `FixedLoweringResult`, `FixedPartialLoweringResult` | Fixed-storage lowering |
@@ -2496,6 +2592,7 @@ Benchmarks (add `-Doptimize=fast`; most also run with `safe` or `small`):
 | `bench-ir-edge-sessions` | Direct and step-by-step edge streaming |
 | `bench-ir-query-sessions` | Direct and step-by-step `hasEdge` and `contains` |
 | `bench-ir-attribute-sessions` | Direct and step-by-step attribute access |
+| `bench-ir-label-ports` | Retained labels with ports off and on, lookup cost, work and session size |
 | `bench-ir-query-indexes` | Index build cost, memory and repeated queries |
 | `bench-ir-partial` | Partial lowering and queries; `-- --attributes-only` for node and scope iteration |
 | `bench-ir-partial-edges` | Partial streaming and folding |
@@ -2511,7 +2608,7 @@ Measured results are in [Performance](PERFORMANCE.md).
 
 - Native-encoding event sessions; complete/partial
   [event construction](#build-from-events), observers, fixed storage and UTF-8/ASCII sessions are available
-- Checking that a port name exists in a node's label, or binding it to the label
+- Record-shaped label ports and layout geometry
 - Finding a node by name (`findNode`) in small steps
 - Structured `tailPort()`/`headPort()` and value formatting in small steps
 - Shared-budget Document construction followed by lowering (the event route already shares one)
@@ -2521,6 +2618,7 @@ See the [roadmap](ROADMAP.md).
 
 ## Examples
 
+- [graph_label_ports.zig](../examples/graph_label_ports.zig) follows an edge to the cell that declares its port
 - [build_graph.zig](../examples/build_graph.zig): one-call parse, nodes and
   streamed edges
 - [graph_attributes.zig](../examples/graph_attributes.zig): effective node

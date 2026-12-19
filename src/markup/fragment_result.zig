@@ -1,6 +1,11 @@
 //! Independent inner results: no aggregate DOT validity or per-identifier state.
 pub fn Result(comptime api: type, comptime fixed: bool) type {
+    return WithPorts(api, fixed, false);
+}
+
+pub fn WithPorts(comptime api: type, comptime fixed: bool, comptime ports: bool) type {
     return struct {
+        port_availability: if (ports) @import("parser_support").processor.PortAvailability else void = if (ports) .incomplete else {},
         parse: if (fixed) api.FixedParseResult else api.ParseResult,
         /// Null after an operational stop, unsupported input, per-fragment limit,
         /// or a fail-fast syntax error. Independent validation remains available.

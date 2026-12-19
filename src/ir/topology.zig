@@ -85,6 +85,7 @@ pub fn GraphWith(comptime rep: @import("representation.zig").Identity, comptime 
     const ConnectionRecord = ConnectionFor(rep.attributes);
     return struct {
         const Self = @This();
+        pub const source_capabilities = caps;
         pub const capabilities: @import("representation.zig").Capabilities = .{ .attributes = rep.attributes };
         pub const indexes = rep.indexes;
         source: []const u8,

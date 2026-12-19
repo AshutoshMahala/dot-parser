@@ -42,6 +42,7 @@ fn BoundProcessor(comptime actual: @import("parser_support").encoding.Actual, co
         pub const Diagnostic = Worker.Diagnostic;
         pub const DiagnosticSink = Worker.DiagnosticSink;
         pub const CheckResult = Worker.CheckResult;
+        pub const PortProvider = Worker.PortProvider;
         pub const InputError = Worker.InputError;
         pub const ParseResources = Worker.ParseResources;
         pub const console = Worker.console;
@@ -84,7 +85,8 @@ fn ProfileForInputEncoding(comptime actual: @import("parser_support").encoding.A
         pub const Policies = Binding;
         pub const Diagnostic = api.Diagnostic;
         pub const DiagnosticSink = api.DiagnosticSink;
-        pub const CheckResult = api.FragmentResult;
+        pub const CheckResult = @import("fragment_result.zig").WithPorts(api, false, config.ports);
+        pub const PortProvider = if (config.ports) @import("ports.zig").Provider(CheckResult, Policies, false) else void;
         pub const InputError = api.Fragment.Error || Binding.Error;
         pub const ParseResources = api.ParseResources;
         pub const console = api.console;
@@ -126,7 +128,7 @@ fn ProfileForInputEncoding(comptime actual: @import("parser_support").encoding.A
             /// Validation is skipped after an operational parsing stop or a
             /// fail-fast syntax error. Neither
             /// this operation nor identifier operand enumeration is work-metered.
-            pub fn parseAndValidate(self: @This(), allocator: std.mem.Allocator, input: api.Fragment, diagnostics: api.DiagnosticSink, resources: api.ParseResources) api.Fragment.Error!api.FragmentResult {
+            pub fn parseAndValidate(self: @This(), allocator: std.mem.Allocator, input: api.Fragment, diagnostics: api.DiagnosticSink, resources: api.ParseResources) api.Fragment.Error!CheckResult {
                 var mapped = try api.diagnostic.OriginSink.init(input, diagnostics);
                 const parsed = callPrepared("parseBorrowed", api.ParseResult, .{ allocator, input.bytes, mapped.sink(), resources }, self);
                 return finishFragment(.allocated, input, &parsed, mapped.sink(), allocator, self);
@@ -183,21 +185,29 @@ fn ProfileForInputEncoding(comptime actual: @import("parser_support").encoding.A
             diagnostics: api.DiagnosticSink,
             resources: anytype,
             prepared: Prepared,
-        ) if (storage == .allocated) api.FragmentResult else api.FixedFragmentResult {
+        ) if (storage == .allocated) CheckResult else api.FixedFragmentResult {
+            const ports = config.ports and storage == .allocated;
+            var facts: if (ports) @import("ports.zig").Facts else void = if (ports) .{} else {};
             const checked: ?api.ValidationResult = if (parsed.diagnostic_stop != null or parsed.diagnostic_delivery == .failed) null else switch (parsed.outcome) {
                 .success => switch (storage) {
-                    .allocated => validatePrepared("allocated", .{ resources, &parsed.document.?, diagnostics }, prepared),
+                    .allocated => if (ports) validateLabel(resources, &parsed.document.?, diagnostics, prepared, &facts) else validatePrepared("allocated", .{ resources, &parsed.document.?, diagnostics }, prepared),
                     .fixed => validatePrepared("run", .{ &parsed.document.?, api.ValidationScratch{ .attribute_keys = resources.attribute_keys }, diagnostics }, prepared),
                     .reusing => validatePrepared("reusing", .{ resources.allocator, &parsed.document.?, &resources.buffers.keys, diagnostics }, prepared),
                 },
                 .invalid_syntax => if (prepared.effective().on_error == .collect) switch (storage) {
-                    .allocated => sourceValidationPrepared("allocated", .{ resources, input.bytes, diagnostics }, prepared),
+                    .allocated => if (ports) validateBrokenLabel(resources, input.bytes, diagnostics, prepared, &facts) else sourceValidationPrepared("allocated", .{ resources, input.bytes, diagnostics }, prepared),
                     .fixed => sourceValidationPrepared("run", .{ input.bytes, resources, diagnostics }, prepared),
                     .reusing => sourceValidationPrepared("reusing", .{ input.bytes, &resources.buffers, diagnostics }, prepared),
                 } else null,
                 else => null,
             };
-            return .{ .parse = parsed.*, .validation = rebaseValidation(input, checked), .has_errors = fragmentHasErrors(parsed.*, checked, prepared.effective()) };
+            if (!ports) return .{ .parse = parsed.*, .validation = rebaseValidation(input, checked), .has_errors = fragmentHasErrors(parsed.*, checked, prepared.effective()) };
+            return .{
+                .parse = parsed.*,
+                .validation = rebaseValidation(input, checked),
+                .has_errors = fragmentHasErrors(parsed.*, checked, prepared.effective()),
+                .port_availability = facts.availability(parsed, checked, prepared.effective().mode),
+            };
         }
 
         fn fragmentHasErrors(parsed: anytype, checked: ?api.ValidationResult, effective: policy.Effective) bool {
@@ -219,7 +229,7 @@ fn ProfileForInputEncoding(comptime actual: @import("parser_support").encoding.A
             if (result.completion == .incomplete) result.completion.incomplete += input.origin;
             return result;
         }
-        pub fn parseAndValidate(allocator: std.mem.Allocator, input: api.Fragment, diagnostics: api.DiagnosticSink, options: ParseOptions) InputError!api.FragmentResult {
+        pub fn parseAndValidate(allocator: std.mem.Allocator, input: api.Fragment, diagnostics: api.DiagnosticSink, options: ParseOptions) InputError!CheckResult {
             const opts: Options = if (runtime_policy) .{ .policy = options.policy, .cancellation = options.cancellation } else .{ .cancellation = options.cancellation };
             const prepared = if (runtime_policy) try Self.prepare(opts) else Self.prepare(opts);
             return prepared.parseAndValidate(allocator, input, diagnostics, .{ .scratch_allocator = options.scratch_allocator });
@@ -318,6 +328,24 @@ fn ProfileForInputEncoding(comptime actual: @import("parser_support").encoding.A
 
         fn Validator(comptime v: Variant) type {
             return validation.ValidatorForEncoding(actual, if (runtime_policy) null else baseline.validation, v.cancellation(), v.mode());
+        }
+        fn validateBrokenLabel(allocator: std.mem.Allocator, source: []const u8, diagnostics: api.DiagnosticSink, prepared: Prepared, facts: *@import("ports.zig").Facts) api.ValidationResult {
+            const effective = prepared.effective();
+            switch (if (runtime_policy) variantOf(effective) else comptime variantOf(baseline)) {
+                inline else => |v| {
+                    const V = source_validation.LabelValidator(actual, v.backend(), if (runtime_policy) null else baseline, v.cancellation(), v.mode(), framing, true);
+                    return V.allocatedLabel(allocator, source, diagnostics, prepared.policies, hook(v, prepared.cancellation), facts);
+                },
+            }
+        }
+        fn validateLabel(allocator: std.mem.Allocator, document: *const api.Document, diagnostics: api.DiagnosticSink, prepared: Prepared, facts: *@import("ports.zig").Facts) api.ValidationResult {
+            const effective = prepared.effective();
+            switch (if (runtime_policy) variantOf(effective) else comptime variantOf(baseline)) {
+                inline else => |v| {
+                    const V = validation.LabelValidator(actual, if (runtime_policy) null else baseline.validation, v.cancellation(), v.mode(), true);
+                    return V.allocated(allocator, document, diagnostics, .{ .rules = if (runtime_policy) effective.validation else {}, .facts = facts }, hook(v, prepared.cancellation));
+                },
+            }
         }
         fn validateCall(comptime method: []const u8, args: anytype, options: Options) Checked(api.ValidationResult) {
             return validatePrepared(method, args, if (runtime_policy) try prepare(options) else prepare(options));

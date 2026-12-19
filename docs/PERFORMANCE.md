@@ -1139,6 +1139,85 @@ the Fast machine code of `bench/identifiers.zig` (event-only parsing) and
 `examples/quick_start.zig` (parsing and validating a document) was
 byte-identical with and without it.
 
+### Label port lookup
+
+Run `zig build bench-ir-label-ports -Doptimize=fast` for the current
+[port lookup](IR.md#resolve-label-ports). Use `safe` or `small` for the other
+release modes. The harness prints whole-route time including destruction,
+requested live and peak bytes, and allocation counts from an untimed run.
+Query rows exclude construction and edge selection. They report ns per
+direct lookup, credits, session bytes and allocations.
+
+Measured on macOS arm64 with Zig 0.17.0 against `c61841c`. Medians of five
+interleaved runs per build, reversing order between runs. Each construction
+case warmed for 10 ms and timed for 20 ms. Each lookup case checked the
+answer with a session, then timed batches of eight direct lookups for 25 ms.
+
+**Default path.** The same harness restricted to plain DOT, plain IR and
+retained labels without port queries produced identical `__TEXT,__text`
+instructions before and after in Fast, Safe and Small. Live and peak bytes
+and allocation counts matched on every fixture. Median times ranged from
+1.65% faster to 1.50% slower across those 21 comparisons.
+
+**Cost of enabling ports before any lookup.** The following are Fast results
+for the same binary with both profiles. The two profiles requested the same
+memory. The first three cases have 2,000 edges. The symbolic case has a
+10,000 by 10,000 product stored as one connection.
+
+| Retained label case | Ports off (µs) | Ports on (µs) | Live bytes | Peak bytes | Allocations |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| One label every 100 edges | 296.8 | 314.6 | 364,460 | 524,576 | 111 |
+| One shared label | 280.3 | 298.1 | 354,004 | 513,812 | 52 |
+| 2,000 separately written labels | 1,404.2 | 1,500.2 | 1,458,792 | 1,710,816 | 6,062 |
+| 128 nested wrappers | 23.9 | 24.0 | 9,184 | 17,896 | 30 |
+| Symbolic product | 1,155.2 | 1,219.5 | 1,623,600 | 2,381,020 | 62 |
+
+The Fast opt-in cost here ranged from 0.5% to 6.8%. Safe ranged from
+−1.2% to +3.9% and Small from −0.8% to +2.0%. Fixed-policy fragment, retained
+entry, DOT owner and IR result sizes stayed at 224 / 256 / 408 / 656 bytes
+in Fast and Small and 240 / 272 / 416 / 680 in Safe. Runtime policies can
+also keep decoding settings once per batch. No graph or edge fields were
+added.
+
+**Choosing the comparison.** For this experiment, separate builds forced
+direct comparison, always filtered by scalar count and a 64-bit hash, or
+forced equal-length hash collisions. The last column is the shipped choice.
+These are Fast medians in µs per lookup. The first seven rows scan 64 cells.
+
+| Request | Direct | Always filter | Forced collisions | Selected |
+| --- | ---: | ---: | ---: | ---: |
+| Two characters, last hit | 7.79 | 7.14 | 8.58 | 7.44 |
+| Two characters, miss | 7.79 | 7.13 | 8.65 | 7.43 |
+| 128-character common prefix, last hit | 117.61 | 78.03 | 150.78 | 73.57 |
+| Same prefix, miss | 116.39 | 76.13 | 149.15 | 72.75 |
+| Every short name matches | 7.95 | 9.05 | 8.74 | 7.56 |
+| Two quoted parts separated by a 4 KiB comment | 1,124.26 | 40.40 | 1,056.31 | 38.00 |
+| Decoded ampersand, last hit | 11.51 | 10.21 | 13.79 | 11.24 |
+| One shared declaration | 0.43 | 0.44 | 0.42 | 0.40 |
+| First edge of the symbolic product | 0.49 | 0.50 | 0.50 | 0.47 |
+
+For a short spelling, replaying the request is cheap and a second decode of
+every hit can cost more. Above eight source code units the filter avoids
+replaying long prefixes and comments on misses. This cutoff is a heuristic.
+It measures the spelling used for lookup, including quotes and intervening
+comments. Separate binaries can time the same short comparison differently.
+Every possible hash hit still requires exact comparison under the provider's
+case rule. Repeated names and collisions retain the direct scan's worst case.
+
+The common-prefix hit went from 120.48 to 80.79 µs in Safe and 173.31 to
+112.98 µs in Small. The comment case went from 1,124.86 to 42.51 µs in Safe
+and 1,628.14 to 57.95 µs in Small. In Fast, filtering reduced that query's
+work from 268,813 to 9,950 credits. All decoding and replays count toward
+the same limit.
+
+All lookups used **zero heap allocations** with `max_bytes = 0` and
+`max_pairs = 0` after obtaining the edge. The lookup session occupied
+1,128 bytes in Fast and Small and 1,136 in Safe. The stripped benchmark
+binaries with the default cases alone were 404,248 / 486,136 / 330,616
+bytes (Fast / Safe / Small). Including both profiles, query loops and
+reporting brought them to 486,336 / 568,224 / 387,376 bytes. These are
+whole harness sizes. Application size depends on which calls are linked.
+
 ### Whole-route phases and the event-lowering opportunity
 
 Measured 2026-11-01 against library commit `01b0a8e`, Zig 0.17.0, Apple M4 Pro.

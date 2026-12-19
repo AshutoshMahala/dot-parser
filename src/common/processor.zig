@@ -3,6 +3,16 @@
 const std = @import("std");
 const location = @import("location.zig");
 
+/// Optional declaration stream for retained label processors. Name spans
+/// are local to the fragment and exclude the attribute quotes.
+pub const PortComparison = enum { case_sensitive, ascii_case_insensitive };
+pub const PortAvailability = enum(u2) { available, rejected, incomplete, unsupported };
+pub const PortStep = union(enum) {
+    pending,
+    declaration: struct { id: u32, name: location.Span },
+    end: PortAvailability,
+};
+
 /// Schema owns Policy, Effective, defaults, Error, resolve and check. A failed
 /// check carries an issue with asError(); an infallible schema uses Error =
 /// error{} and a valid-only Check. Layouts need not match. The original

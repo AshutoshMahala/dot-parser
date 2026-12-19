@@ -72,7 +72,8 @@ fn Wrapper(comptime api: type, comptime config: anytype, comptime base_config: p
             .host = api.console.Adapter,
             .string = (if (Child != void) Child.console else api.console).Adapter,
         });
-        pub const CheckResult = Result(api.FragmentResult);
+        pub const CheckResult = Result(Host.CheckResult);
+        pub const PortProvider = if (base_config.ports) @import("ports.zig").Provider(CheckResult, Host.Policies, true) else void;
         pub const FixedCheckResult = Result(api.FixedFragmentResult);
         pub const InputError = Host.InputError || ChildError;
         pub const ParseResources = api.ParseResources;
@@ -114,7 +115,7 @@ fn Wrapper(comptime api: type, comptime config: anytype, comptime base_config: p
                 var transport: T = .{ .sink = sink };
                 var host = try self.host.parseAndValidate(allocator, input, transport.hostSink(), resources);
                 errdefer host.deinit();
-                return finish(api.FragmentResult, host, input.origin, &transport, self);
+                return finish(Host.CheckResult, host, input.origin, &transport, self);
             }
             pub fn parseAndValidateIn(self: @This(), input: api.Fragment, memory: api.ParseMemory, scratch: api.SourceValidationScratch, sink: DiagnosticSink) InputError!FixedCheckResult {
                 var transport: T = .{ .sink = sink };
@@ -212,14 +213,7 @@ fn Wrapper(comptime api: type, comptime config: anytype, comptime base_config: p
                 },
                 .process => {
                     const P = Routes.Processor(Child, index);
-                    const reader = try logical.Reader(actual).init(.{ .bytes = span.slice(source), .origin = origin + span.start }, .{
-                        // Graphviz expands HTML4 entities in text, not XML
-                        // attribute values. Follow the host's explicit catalog
-                        // when that validation rule is selected.
-                        .references = if (settings.mode == .graphviz and settings.validation.references.severity == .off) .xml_predefined else settings.validation.references.catalog,
-                        .malformed_reference = settings.syntax.malformed_reference,
-                        .normalize_attribute_whitespace = settings.mode == .graphviz,
-                    });
+                    const reader = try logical.Reader(actual).init(.{ .bytes = span.slice(source), .origin = origin + span.start }, logical.attributeOptions(settings));
                     const result = try P.WithReader(logical.Reader(actual)).parseAndValidate(reader, transport.stringSink(), .{
                         .encoding = null,
                         .policy = ready.string.policy,

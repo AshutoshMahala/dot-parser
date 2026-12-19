@@ -86,6 +86,8 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run unit and public integration tests");
     test_step.dependOn(&run_ir_tests.step);
     for ([_]struct { name: []const u8, message: []const u8 }{
+        .{ .name = "ir_port_provider", .message = "label port lookup requires a PortProvider (set .ports = true on the markup profile)" },
+        .{ .name = "ir_port_retention", .message = "label port lookup requires .retention.markup" },
         .{ .name = "ir_from_partial_retention", .message = "parsePartial requires DOT .retention.partial = true on the bound profile" },
         .{ .name = "ir_event_observer_required", .message = "missing struct field: observer" },
         .{ .name = "ir_topology_attribute", .message = "IR attributes are disabled; enable .capabilities.attributes for attribute access and effective ports" },
@@ -153,6 +155,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
             .imports = &.{.{ .name = "dot_parser", .module = mod }},
         }) });
+        if (std.mem.startsWith(u8, fixture.name, "ir_port_")) rejected.root_module.addImport("markup_parser", markup);
         rejected.expect_errors = .{ .contains = fixture.message };
         test_ir.dependOn(&rejected.step);
         test_step.dependOn(&rejected.step);
@@ -494,6 +497,7 @@ pub fn build(b: *std.Build) void {
         "graph_attributes",
         "graph_values",
         "graph_markup",
+        "graph_label_ports",
         "materialized_attributes",
         "graph_adjacency",
         "partial_graph",
@@ -509,6 +513,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "build_graph", .stderr = @embedFile("tests/fixtures/build_graph.txt") },
         .{ .name = "graph_attributes", .stderr = @embedFile("tests/fixtures/graph_attributes.txt") },
         .{ .name = "graph_values", .stderr = @embedFile("tests/fixtures/graph_values.txt") },
+        .{ .name = "graph_label_ports", .stderr = "<TD PORT=\"Output\">Send</TD>\n" },
         .{ .name = "graph_markup", .stderr = "a: <i>shared</i>\nb: <i>shared</i>\n" },
         .{ .name = "materialized_attributes", .stderr = @embedFile("tests/fixtures/materialized_attributes.txt") },
         .{ .name = "graph_adjacency", .stderr = @embedFile("tests/fixtures/graph_adjacency.txt") },
@@ -533,7 +538,7 @@ pub fn build(b: *std.Build) void {
                 },
             }),
         });
-        if (std.mem.eql(u8, name, "graph_markup"))
+        if (std.mem.eql(u8, name, "graph_markup") or std.mem.eql(u8, name, "graph_label_ports"))
             example.root_module.addImport("markup_parser", markup);
         // Installed under the examples step only, so a freestanding
         // `zig build` never tries to link host executables.
@@ -776,6 +781,14 @@ pub fn build(b: *std.Build) void {
     const run_ir_attributes_bench = b.addRunArtifact(ir_attributes_bench);
     // Do not run timed workloads concurrently, even with `-j`.
     run_ir_attributes_bench.step.dependOn(&run_ir_bench.step);
+    const label_ports = b.addExecutable(.{ .name = "ir_label_ports", .root_module = b.createModule(.{
+        .root_source_file = b.path("bench/ir_label_ports.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ .{ .name = "dot_parser", .module = mod }, .{ .name = "markup_parser", .module = markup } },
+    }) });
+    b.step("bench-ir-label-ports", "Measure retained label costs and bounded port resolution").dependOn(&b.addRunArtifact(label_ports).step);
+    check_benches.dependOn(&label_ports.step);
     const ir_values_bench = b.addExecutable(.{ .name = "ir_values_bench", .root_module = b.createModule(.{
         .root_source_file = b.path("bench/ir_values.zig"),
         .target = target,
