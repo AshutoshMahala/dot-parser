@@ -136,7 +136,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "ir_attribute_runtime", .message = "unknown IR attribute session option: policy" },
         .{ .name = "ir_attribute_limit", .message = "unknown IR option field: max_wrok" },
         .{ .name = "ir_attribute_view", .message = "attribute sessions require a compatible IR component view" },
-        .{ .name = "ir_read_type", .message = "typed IR reads require an integer, bool or exhaustive enum" },
+        .{ .name = "ir_read_type", .message = "typed IR floating-point reads require f32 or f64" },
         .{ .name = "ir_read_width", .message = "typed IR integer reads require 1 to 128 bits" },
         .{ .name = "ir_read_enum", .message = "typed IR reads require a nonempty exhaustive enum" },
         .{ .name = "ir_read_view", .message = "readSession requires a compatible IR value view" },

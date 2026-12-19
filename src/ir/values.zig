@@ -35,7 +35,7 @@ pub fn For(comptime Graph: type, comptime caps: encodings.Capabilities) type {
             pub fn encoding(self: Value) encodings.Actual {
                 return self.graph.source_info.encoding;
             }
-            /// Read a whole logical string as a decimal integer, boolean or enum.
+            /// Read a whole logical string as an integer, f32, f64, boolean or enum.
             /// Written markup operands require an explicit interpretation.
             pub fn read(self: Value, comptime T: type) typed.ReadError!T {
                 return typed.read(self, T);

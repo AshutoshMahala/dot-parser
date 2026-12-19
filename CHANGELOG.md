@@ -17,10 +17,12 @@ statements after an error, too.
 ### Added
 
 - **[Typed IR values](docs/IR.md#typed-value-reads).** Read an effective
-  attribute as an integer, boolean or enum with `try value.read(T)`. Use
+  attribute as an integer, `f32`, `f64`, boolean or enum with `try value.read(T)`. Use
   `readWith` for limits and cancellation or `IR.readSession` to pause and
   get original source locations for failed conversions. Reads allocate no
-  memory and preserve the original spelling and operands.
+  heap memory and preserve the original spelling and operands. Float reads
+  preserve signed zero and report `ValueUnderflow` when a nonzero decimal
+  rounds to zero.
 - **[Label port lookup](docs/IR.md#resolve-label-ports).** Opt in with
   `markup.Profile(.{ .ports = true })` and DOT markup retention. Resolve a
   tail or head to its table or cell, stream matches or run either query in

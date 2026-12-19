@@ -94,7 +94,7 @@ What `dot.ir.parse` does:
 | Get every edge, one at a time or as an array | [Expand edges](#expand-edges) |
 | Walk the edges at each node | [Walk the edges at a node](#walk-the-edges-at-a-node) |
 | Read attribute values, defaults and ports | [Read effective attributes](#read-effective-attributes) |
-| Read a value as an integer, boolean or enum | [Typed value reads](#typed-value-reads) |
+| Read a value as an integer, float, boolean or enum | [Typed value reads](#typed-value-reads) |
 | Walk a label tree that DOT already checked | [Reuse markup results](#reuse-markup-results) |
 | Follow an edge port into a table or cell | [Resolve label ports](#resolve-label-ports) |
 | Keep only topology, add indexes, read UTF-16/32 | [Choose what the graph keeps](#choose-what-the-graph-keeps) |
@@ -952,6 +952,7 @@ the answer uncertain. Conversion never changes graph validity or diagnostics.
 | Destination `T` | Accepted logical text |
 | --- | --- |
 | Signed or unsigned integer, 1–128 bits | One or more ASCII decimal digits, including leading zeros. Only signed types accept a leading `-`, including `-0`. |
+| `f32` or `f64` | ASCII decimal with an optional leading `-`, optional decimal point and at least one digit. An optional `e` or `E` exponent takes an optional `+` or `-` and one or more digits. |
 | `bool` | Exactly `true` or `false` |
 | Nonempty exhaustive enum | Exact UTF-8 tag names. For `enum { box, @"in progress" }`, `"in progress"` matches `.@"in progress"`. Case and Unicode spelling matter. |
 
@@ -960,6 +961,17 @@ uses the whole logical DOT string, including quote escapes and continuations.
 It never trims spaces, guesses units, folds case or applies renderer rules.
 For example, `"42px"` fails as an integer. A written markup operand requires
 an explicit interpretation, even if its contents look numeric.
+
+For `weight="1.25" + "e-2"`, `try attr.value().read(f64)` gives `0.0125`.
+Quote scientific notation in DOT. The conversion also accepts ordinary DOT
+numerals such as `-.5` and `5.`. A leading `+`, underscores, hexadecimal
+literals, `NaN` and `Infinity` are invalid.
+
+Float reads round directly to the requested precision, choosing the nearest
+value and breaking ties toward the even significand. Signed zero and
+subnormal results are preserved. For example, `"1e-46"` gives a nonzero
+`f64` but reports `ValueUnderflow` as `f32`. Parsing and lowering preserve
+the expression without converting it.
 
 An [endpoint port](#endpoint-ports) is a derived string. Both `a:42` and
 `a:<42>` give a `tailport` readable as `u8`. An explicit `tailport=<42>`
@@ -974,9 +986,13 @@ one of these `dot.ir.ReadError` reasons.
 | `ImplicitEmpty` | No written spelling, so no location |
 | `EmptyValue` | The entire empty expression, such as `"" + ""` |
 | `InvalidValue` | The first impossible character, or the whole expression for an incomplete spelling such as `"tru"` |
-| `ValueOverflow` | The first digit outside the destination range in an otherwise valid number |
+| `ValueOverflow` | The first overflowing integer digit, or the whole expression when a float rounds to infinity |
+| `ValueUnderflow` | The whole expression when a nonzero decimal rounds to floating-point zero |
 | `InvalidIdentifier` | Malformed encoded input, including raw bytes preserved by ASCII or UTF-8 lowering |
 | `UnsupportedValueForm` | The opening `<` of the first markup operand |
+
+Exhaustive switches on the shared `ReadError` set must include
+`ValueUnderflow` even when the caller only reads integers.
 
 The reader checks the remaining syntax after overflow. As `u8`, `"256"`
 overflows at `6` and `"256x"` fails at `x`. A host reader failure takes
@@ -1012,8 +1028,8 @@ including UTF-16/32. A synthesized port colon gets an enclosing span.
 Cancellation or exhausted work gives `Cancelled` or `WorkLimit` without a
 conversion problem or a partial answer.
 
-Each credit covers one bounded reader step, including pending steps, the
-conversion and the final end or failure. For a fully traversed written string
+Each input credit covers one bounded reader step, including pending steps
+and the final end or failure. For a fully traversed written string
 count the source code units including quotes, comments and glue, add one per
 separately emitted escape tail, then one for end. `"4" + "2"` takes 10 credits.
 With metering on, `op.advance(9)` pauses before end and `op.advance(1)` finishes.
@@ -1021,6 +1037,13 @@ An implicit empty takes one credit. Derived ports count name-reader steps
 through each component's end, plus one step for a joining colon. Batches stay
 within the grant, total work limit and cancellation interval. Only `max_work`
 applies. No read allocates scratch and `peakBytes()` is zero.
+
+Most float reads finish at the end step. When a decimal lies close enough
+to a rounding boundary to require an exact comparison, each extra credit
+processes up to four groups of nine digits. A session can pause or be
+cancelled during rounding. Keep advancing until the session has an outcome,
+even if it has already consumed all input. The rounding state lives inside
+the session and stays the same size for long values.
 
 ### Reuse markup results
 
@@ -2470,8 +2493,9 @@ Attribute sessions: hashing up to 64 key bytes, decoding one name or glue unit o
 pending UTF-8 byte, one table, map, membership or coverage probe, one
 contribution or attribute visit, setting up one winner, or one small phase step.
 
-[Typed value reads](#typed-value-reads) count one logical reader step per
-credit. An enum step compares at most four UTF-8 bytes against the
+[Typed value reads](#typed-value-reads) count one logical reader step or
+one bounded step of exact float rounding per credit. An enum step compares
+at most four UTF-8 bytes against the
 compile-time tag set. Each byte costs up to seven direct comparisons or
 two binary searches within the remaining candidates.
 

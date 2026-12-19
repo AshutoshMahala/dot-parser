@@ -3,13 +3,13 @@ const std = @import("std");
 const logical = @import("parser_support").logical;
 const enums = @import("read_enum.zig");
 
-pub const ReadError = error{ ImplicitEmpty, EmptyValue, InvalidValue, ValueOverflow, InvalidIdentifier, UnsupportedValueForm };
+pub const ReadError = error{ ImplicitEmpty, EmptyValue, InvalidValue, ValueOverflow, InvalidIdentifier, UnsupportedValueForm, ValueUnderflow };
 pub const ReadProblem = struct {
     reason: ReadError,
     location: ?logical.SourceLocation,
 };
 
-fn Decimal(comptime T: type) type {
+fn Integer(comptime T: type) type {
     const info = @typeInfo(T).int;
     if (info.bits == 0 or info.bits > 128)
         @compileError("typed IR integer reads require 1 to 128 bits");
@@ -76,16 +76,28 @@ fn Tags(comptime T: type) type {
 /// At most one provisional failure. A syntax error supersedes overflow.
 /// The host still runs to the end or its first failure, even after bad syntax.
 pub fn Converter(comptime T: type, comptime located: bool) type {
+    const floating = T == f32 or T == f64;
     const Parser = switch (@typeInfo(T)) {
-        .int => Decimal(T),
+        .int => Integer(T),
         .bool, .@"enum" => Tags(T),
-        else => @compileError("typed IR reads require an integer, bool or exhaustive enum"),
+        .float => @import("read_float.zig").Decimal(T),
+        else => @compileError("typed IR reads require an integer, bool, exhaustive enum, f32 or f64"),
     };
     return struct {
         parser: Parser = .{},
         seen: bool = false,
         failure: ?ReadError = null,
         location: if (located) ?logical.SourceLocation else void = if (located) null else {},
+
+        pub inline fn init() @This() {
+            if (!floating) return .{};
+            var self: @This() = undefined;
+            self.parser = .init();
+            self.seen = false;
+            self.failure = null;
+            if (located) self.location = null;
+            return self;
+        }
 
         fn fail(self: *@This(), err: ReadError, loc: ?logical.SourceLocation) ReadError {
             self.failure = err;
@@ -96,7 +108,7 @@ pub fn Converter(comptime T: type, comptime located: bool) type {
         inline fn feed(self: *@This(), cp: u21, loc: logical.SourceLocation) void {
             if (self.failure != null and self.failure.? == error.InvalidValue) return;
             self.seen = true;
-            self.parser.feed(cp, self.failure != null) catch |err| {
+            (if (floating) self.parser.feed(cp) else self.parser.feed(cp, self.failure != null)) catch |err| {
                 self.failure = err;
                 if (located) self.location = loc;
             };
@@ -123,6 +135,14 @@ pub fn Converter(comptime T: type, comptime located: bool) type {
             });
         }
 
+        pub inline fn finishing(self: *@This()) bool {
+            return floating and self.parser.phase != .reading;
+        }
+        pub inline fn step(self: *@This(), cursor: anytype) ReadError!?T {
+            if (floating and self.finishing())
+                return self.parser.resumeStep() catch |err| self.fail(err, cursor.whole);
+            return self.consume(cursor.step(), cursor.whole);
+        }
         pub fn consume(self: *@This(), item: logical.Step, enclosing: ?logical.SourceLocation) ReadError!?T {
             switch (item) {
                 .pending => return null,
@@ -143,6 +163,7 @@ pub fn Converter(comptime T: type, comptime located: bool) type {
                 .end => {
                     if (self.failure) |err| return err;
                     if (!self.seen) return self.fail(if (enclosing == null) error.ImplicitEmpty else error.EmptyValue, enclosing);
+                    if (floating) return self.parser.start() catch |err| self.fail(err, enclosing);
                     return self.parser.finish() orelse self.fail(error.InvalidValue, enclosing);
                 },
             }

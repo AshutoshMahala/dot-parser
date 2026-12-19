@@ -172,6 +172,18 @@ export fn typed_reads(source: [*]const u8, length: u32, memory: [*]u8, capacity:
         .failure => 0,
     };
 }
+export fn float_reads(v: *const dot.ir.Lowering(.{}).Graph.ValueView) u64 {
+    const IR = dot.ir.Lowering(.{ .policy = .{ .execution = .{ .metering = true } } });
+    const narrow = v.read(f32) catch return 0;
+    const wide = v.readWith(f64, .{}) catch return 0;
+    var op = IR.readSession(v.*, f64, .{}) catch return 0;
+    defer op.deinit();
+    while (op.advance(7).outcome == null) {}
+    return switch (op.outcome.?) {
+        .success => |result| if (@as(u64, @bitCast(result)) == @as(u64, @bitCast(wide))) @as(u64, @bitCast(result)) ^ @as(u32, @bitCast(narrow)) else 0,
+        .failure => 0,
+    };
+}
 export fn resumable_attributes(source: [*]const u8, length: u32, memory: [*]u8, capacity: u32) u32 {
     const IR = dot.ir.Lowering(.{ .policy = .{ .execution = .{ .metering = true } } });
     var fixed = std.heap.FixedBufferAllocator.init(memory[0..capacity]);

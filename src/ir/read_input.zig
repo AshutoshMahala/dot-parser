@@ -160,6 +160,116 @@ pub fn Cursor(comptime graph_caps: enc.Capabilities) type {
             }
         }
 
+        /// Resume a direct read after a numeric ASCII prefix of a written value.
+        pub inline fn afterPrefix(value: anytype, offset: u32, quoted: bool, closed: bool) Self {
+            var cursor = init(value);
+            if (offset != 0) switch (cursor.input) {
+                inline .ascii, .utf8 => |*reader| {
+                    if (@TypeOf(reader.*) == void) unreachable;
+                    reader.state = if (closed) .gap else if (quoted) .quoted else .unquoted;
+                    reader.contents.offset = offset;
+                },
+                else => unreachable,
+            };
+            return cursor;
+        }
+
+        /// With one credit, handle one decimal byte or quote transition.
+        /// Escaped quotes and comments stay with the located host reader.
+        pub inline fn decimalByte(self: *Self, converter: anytype) bool {
+            if (converter.failure != null) return false;
+            switch (self.input) {
+                inline .ascii, .utf8 => |*reader| {
+                    if (@TypeOf(reader.*) == void) return false;
+                    if (reader.contents.buffered != 0) return false;
+                    const raw = reader.fragment().bytes;
+                    const at = reader.position();
+                    if (at >= raw.len) return false;
+                    if (raw[at] == '"') {
+                        switch (reader.state) {
+                            .initial, .gap => {
+                                if (reader.state == .gap and !reader.needs_operand) return false;
+                                reader.contents.segment_start = reader.fragment().origin + at;
+                                reader.state = .quoted;
+                            },
+                            .quoted => {
+                                reader.state = .gap;
+                                reader.needs_operand = false;
+                            },
+                            else => return false,
+                        }
+                        reader.contents.offset += 1;
+                        return true;
+                    }
+                    if (reader.state != .quoted and reader.state != .unquoted) return false;
+                    converter.parser.feed(raw[at]) catch return false;
+                    converter.seen = true;
+                    reader.contents.offset += 1;
+                    return true;
+                },
+                else => return false,
+            }
+        }
+
+        /// A successful decimal feed consumes exactly one ASCII host unit.
+        /// Leave escapes, markup, non-ASCII scalars and errors at the cursor
+        /// for the located step. Only use skipGlue for a fully funded suffix
+        /// of a certified expression, never a truncated slice.
+        pub fn decimalRun(self: *Self, converter: anytype, available: u32) u32 {
+            if (converter.failure != null) return 0;
+            switch (self.input) {
+                inline .ascii, .utf8 => |*reader| {
+                    if (@TypeOf(reader.*) == void) return 0;
+                    if (reader.contents.buffered != 0) return 0;
+                    const raw = reader.fragment().bytes;
+                    const begin = reader.position();
+                    const end: u32 = begin + @as(u32, @intCast(@min(raw.len - begin, available)));
+                    var at = begin;
+                    while (at < end) {
+                        switch (reader.state) {
+                            .initial => {
+                                if (raw[at] == '<') break;
+                                if (raw[at] == '"') {
+                                    reader.contents.segment_start = reader.fragment().origin + at;
+                                    reader.state = .quoted;
+                                    at += 1;
+                                } else reader.state = .unquoted;
+                            },
+                            .quoted, .unquoted => {
+                                const n = converter.parser.span(raw[at..end]);
+                                if (n != 0) converter.seen = true;
+                                at += @intCast(n);
+                                if (at == end or raw[at] != '"' or reader.state != .quoted) break;
+                                at += 1;
+                                reader.state = .gap;
+                                reader.needs_operand = false;
+                            },
+                            .gap => {
+                                if (end != raw.len or reader.needs_operand) break;
+                                var next = at;
+                                @import("../dot/identifier_cursor.zig").skipGlue(raw, &next);
+                                // The grammar certified the '+' and following
+                                // operand. Charge the gap once even if the
+                                // operand is markup and must fail at its '<'.
+                                if (next == end or raw[next] != '"') {
+                                    reader.needs_operand = next != end;
+                                    at = next;
+                                    break;
+                                }
+                                reader.contents.segment_start = reader.fragment().origin + next;
+                                reader.state = .quoted;
+                                at = next + 1;
+                            },
+                            else => break,
+                        }
+                    }
+                    reader.contents.offset = at;
+                    return at - begin;
+                },
+                else => return 0,
+            }
+        }
+
         /// Commit exactly one block of one-byte scalars, never framing,
         /// escapes, a pending code point or the terminal step.
         pub fn batch(self: *Self, converter: anytype) bool {

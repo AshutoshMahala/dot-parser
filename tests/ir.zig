@@ -20,6 +20,7 @@ test {
     _ = @import("ir_views.zig");
     _ = @import("ir_values.zig");
     _ = @import("ir_reads.zig");
+    _ = @import("ir_read_float.zig");
     _ = @import("ir_markup.zig");
     _ = @import("ir_label_ports.zig");
     _ = @import("ir_materialized_attributes.zig");

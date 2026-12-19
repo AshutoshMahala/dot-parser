@@ -63,6 +63,7 @@ fn convert(comptime T: type, v: Value, mode: Mode, gpa: std.mem.Allocator) !?T {
         .owned => {
             const bytes = try v.toString(gpa);
             defer gpa.free(bytes);
+            if (@typeInfo(T) == .float) return try std.fmt.parseFloat(T, bytes);
             if (T != u32) return std.meta.stringToEnum(T, bytes);
             return std.fmt.parseInt(T, bytes, 10) catch |err| switch (err) {
                 error.InvalidCharacter => null,
@@ -127,4 +128,21 @@ pub fn main(init: std.process.Init) !void {
     const tag = nodes.next().?.attribute("v").?.value();
     try measure(init, out, "enum_4", tag, Small, .rectangle);
     try measure(init, out, "enum_32", tag, Large, .rectangle);
+
+    var digits: [4096]u8 = undefined;
+    for (&digits, 0..) |*digit, i| digit.* = "314159265358979"[i % 15];
+    digits[1] = '.';
+    const src = try std.fmt.allocPrint(init.gpa,
+        \\graph {{ a[v=-3.25]; b[v="3.14" /* part */ + "159e-1"]; c[v="{s}"] }}
+    , .{&digits});
+    defer init.gpa.free(src);
+    var floats = try IR.parse(init.gpa, src, .{});
+    defer floats.deinit();
+    const values = floats.ir() orelse return error.BadFixture;
+    inline for (.{ f32, f64 }) |T| {
+        var it = values.nodeIterator();
+        try measure(init, out, @typeName(T) ++ "_short", it.next().?.attribute("v").?.value(), T, -3.25);
+        try measure(init, out, @typeName(T) ++ "_split", it.next().?.attribute("v").?.value(), T, 0.314159);
+        try measure(init, out, @typeName(T) ++ "_long", it.next().?.attribute("v").?.value(), T, try std.fmt.parseFloat(T, &digits));
+    }
 }

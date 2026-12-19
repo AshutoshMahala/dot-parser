@@ -1195,6 +1195,39 @@ steps. Larger grants can process 16 unchanged ASCII bytes together when
 the work limit and next cancellation check allow it. The long example
 benefits particularly from checking blocks of leading zeros.
 
+**Floating-point reads.** The same command also measures `f32` and `f64`.
+These Fast timings in ns per value are medians of five process runs on
+macOS arm64 with Zig 0.17.0, with float support added to `4243078`.
+The split value is `"3.14" /* part */ + "159e-1"`. The long value is a
+quoted decimal with 4,096 bytes of contents. The owned column includes
+joining the text, calling `std.fmt.parseFloat` and freeing the buffer.
+
+| Input and type | `read` | `readWith` | Grant 1 | Grant 4096 | Owned text |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `-3.25` as `f32` | 5.7 | 5.7 | 37.0 | 26.4 | 33.6 |
+| Split as `f32` | 39.3 | 47.5 | 162.5 | 52.5 | 89.8 |
+| 4 KiB as `f32` | 125.0 | 140.0 | 12,186 | 147.8 | 3,775 |
+| `-3.25` as `f64` | 5.6 | 5.6 | 51.3 | 40.8 | 34.6 |
+| Split as `f64` | 38.5 | 47.4 | 164.7 | 54.1 | 88.1 |
+| 4 KiB as `f64` | 287.8 | 302.1 | 12,749 | 324.2 | 3,395 |
+
+The float readers used zero heap allocations. Metered sessions occupied
+352 bytes for `f32` and 944 bytes for `f64`, independent of input length.
+Grant 1 requires a call for every reader step, including each byte of the
+long value. Decimals near a rounding boundary can require additional
+[metered steps](IR.md#typed-value-reads) after the final byte.
+
+Repeating the unused-feature check above against `4243078` produced
+identical machine instructions (`__TEXT,__text`) in Fast, Safe and Small.
+Retained and peak IR bytes and both type sizes were unchanged.
+
+One existing typed read was sensitive to the benchmark build. In Fast,
+reading the four-tag enum took 23.2 → 24.8 ns in the integer and enum
+benchmark (six paired runs) and 22.7 → 22.4 ns with only that enum
+in the benchmark (14 paired runs). Adding just `ValueUnderflow` to the
+shared error set reproduced the full change's machine instructions in
+the integer and enum benchmark.
+
 **Choosing the enum matcher.** Run `zig build bench-ir-enum -Doptimize=fast`,
 or substitute `safe` or `small`. Each cell is direct / sorted ns per tag on
 already decoded bytes. Each round repeats 128 inputs (102 hits and 26 misses)

@@ -248,7 +248,8 @@ encodings are read.
 | `values.zig` | Value views: spelling, kind, parts and joined text |
 | `read.zig` | Direct, bounded and resumable typed reads of a value view |
 | `read_input.zig` | Original source locations and bounded steps over written values and derived ports |
-| `read_scalar.zig` | Decimal, boolean and enum conversion, with error precedence and optional locations |
+| `read_scalar.zig` | Typed conversion, error precedence and optional source locations |
+| `read_float.zig` | Decimal conversion to `f32` and `f64` with fixed storage and resumable exact rounding |
 | `read_enum.zig` | Incremental exact tag matching by direct comparison or a sorted compile-time table |
 | `ports.zig` | `tailport` and `headport` values from written `a:p` endpoints |
 | `label_ports.zig` | Bounded lookup of effective edge ports in retained labels, including partial evidence and match streams |

@@ -21,6 +21,7 @@ inline fn short(comptime T: type, cursor: anytype, converter: *scalar.Converter(
 pub fn read(value: anytype, comptime T: type) ReadError!T {
     const Graph = @TypeOf(value.graph.*);
     comptime @import("representation.zig").requireAttributes(Graph.capabilities.attributes);
+    if (@typeInfo(T) == .float) return readFloat(value, T, false, .{});
     var cursor = Cursor(Graph.source_capabilities).init(value);
     var converter: scalar.Converter(T, false) = .{};
     if (try short(T, &cursor, &converter, std.math.maxInt(u64))) |answer| return answer;
@@ -33,6 +34,7 @@ pub fn read(value: anytype, comptime T: type) ReadError!T {
 pub fn readWith(value: anytype, comptime T: type, options: r.Options) Error!T {
     const Graph = @TypeOf(value.graph.*);
     comptime @import("representation.zig").requireAttributes(Graph.capabilities.attributes);
+    if (@typeInfo(T) == .float) return readFloat(value, T, true, options);
     const limit = (options.limits orelse value.graph.limits).max_work;
     var cursor = Cursor(Graph.source_capabilities).init(value);
     var converter: scalar.Converter(T, false) = .{};
@@ -52,6 +54,59 @@ pub fn readWith(value: anytype, comptime T: type, options: r.Options) Error!T {
     }
 }
 
+// A successful decimal grammar check also certifies a plain ASCII
+// payload. A failed shortcut leaves all syntax and range decisions to
+// the streaming converter. The terminal step must be funded as well.
+fn readFloat(value: anytype, comptime T: type, comptime bounded: bool, options: r.Options) (if (bounded) Error else ReadError)!T {
+    const limit: u64 = if (bounded) (options.limits orelse value.graph.limits).max_work else std.math.maxInt(u64);
+    const hook = if (bounded) options.cancellation else null;
+    const C = Cursor(@TypeOf(value.graph.*).source_capabilities);
+    var converter: scalar.Converter(T, false) = .init();
+    var cursor: C = prefix: {
+        if (hook != null or value.selected != .written or value.selected.written.len >= limit)
+            break :prefix .init(value);
+        if (value.encoding() != .ascii and value.encoding() != .utf8) break :prefix .init(value);
+        const raw = value.raw().?;
+        const quoted = raw.len >= 2 and raw[0] == '"' and raw[raw.len - 1] == '"';
+        const s = if (quoted) raw[1 .. raw.len - 1] else raw;
+        if (@import("read_float.zig").Decimal(T).short(s)) |x| return x;
+        if (bounded) break :prefix .init(value);
+
+        // Reuse the parsed prefix if we meet an escape or another operand.
+        const n = converter.parser.span(s);
+        if (n == s.len) return converter.parser.finish();
+        const closed = quoted and s[n] == '"';
+        const offset: u32 = @intCast(n + @intFromBool(quoted) + @intFromBool(closed));
+        var rest = C.afterPrefix(value, offset, quoted, closed);
+        converter.seen = n != 0;
+        if (closed and rest.decimalRun(&converter, std.math.maxInt(u32)) == raw.len - offset)
+            return converter.parser.finish();
+        break :prefix rest;
+    };
+
+    var remaining = limit;
+    while (true) {
+        if (bounded) {
+            if (hook) |cancel| if (cancel.requested()) return error.Cancelled;
+            if (remaining == 0) return error.WorkLimit;
+            if (!converter.finishing()) {
+                if (hook != null) {
+                    if (cursor.decimalByte(&converter)) {
+                        remaining -= 1;
+                        continue;
+                    }
+                } else {
+                    remaining -= cursor.decimalRun(&converter, @intCast(@min(remaining, std.math.maxInt(u32))));
+                    if (remaining == 0) return error.WorkLimit;
+                }
+            }
+            remaining -= 1;
+        }
+        if (try converter.step(&cursor)) |answer| return answer;
+        if (!bounded and !converter.finishing()) _ = cursor.decimalRun(&converter, std.math.maxInt(u32));
+    }
+}
+
 pub fn Session(comptime T: type, comptime config: anytype) type {
     const rep = @import("representation.zig").Identity.from(config);
     comptime @import("representation.zig").requireAttributes(rep.attributes);
@@ -65,7 +120,7 @@ pub fn Session(comptime T: type, comptime config: anytype) type {
         pub const Progress = struct { work_used: u32, total_work: u64, outcome: ?Outcome };
 
         cursor: Cursor(rep.encodings),
-        converter: scalar.Converter(T, true) = .{},
+        converter: scalar.Converter(T, true) = if (@typeInfo(T) == .float) .init() else .{},
         max_work: u64,
         total_work: u64 = 0,
         cancellation: if (has_hook) ?r.Cancellation else void,
@@ -119,7 +174,19 @@ pub fn Session(comptime T: type, comptime config: anytype) type {
             var used: u32 = 0;
             while (used < grant) {
                 if (has_hook and polling.due(interval) and used != 0 and !execution.pollSession(self, true)) break;
-                if (grant - used >= width and (!has_hook or polling.allowance() >= width) and self.cursor.batch(&self.converter)) {
+                if (@typeInfo(T) == .float) {
+                    const available = if (has_hook) @min(grant - used, polling.allowance()) else grant - used;
+                    if (!self.converter.finishing()) {
+                        const n = if (available == 1)
+                            @intFromBool(self.cursor.decimalByte(&self.converter))
+                        else
+                            self.cursor.decimalRun(&self.converter, available);
+                        polling.spend(n);
+                        used += n;
+                        self.total_work += n;
+                        if (n == available) continue;
+                    }
+                } else if (grant - used >= width and (!has_hook or polling.allowance() >= width) and self.cursor.batch(&self.converter)) {
                     polling.spend(width);
                     used += width;
                     self.total_work += width;
@@ -128,7 +195,7 @@ pub fn Session(comptime T: type, comptime config: anytype) type {
                 polling.spend(1);
                 used += 1;
                 self.total_work += 1;
-                const answer = self.converter.consume(self.cursor.step(), self.cursor.whole) catch |err| {
+                const answer = self.converter.step(&self.cursor) catch |err| {
                     self.outcome = .{ .failure = err };
                     break;
                 };
