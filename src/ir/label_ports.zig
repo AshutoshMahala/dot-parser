@@ -13,7 +13,7 @@ const ports = @import("port_views.zig");
 const r = @import("resources.zig");
 const Error = r.Error || association.BindError || association.AssociationError || error{InvalidPortProvider};
 const Side = enum { tail, head };
-const Reason = enum {
+const BindingReason = enum {
     orientation,
     port,
     shape,
@@ -107,12 +107,6 @@ pub fn For(comptime Host: type) type {
                 return self.entry.envelope;
             }
         };
-        const Unknown = struct {
-            reason: Reason,
-            span: ?Span,
-            uncertainty: ?coverage.Uncertainty = null,
-            retained: ?Target = null,
-        };
         pub const Binding = union(enum) {
             absent,
             missing,
@@ -120,6 +114,17 @@ pub fn For(comptime Host: type) type {
             resolved: Target,
             ambiguous: struct { first: Target, second: Target },
             unknown: Unknown,
+
+            /// Why lookup could not settle a binding. Shared across providers.
+            pub const Reason = BindingReason;
+
+            /// A provisional match borrows the same label as a resolved target.
+            pub const Unknown = struct {
+                reason: Reason,
+                span: ?Span,
+                uncertainty: ?coverage.Uncertainty = null,
+                retained: ?Target = null,
+            };
         };
 
         pub fn Methods(comptime Receiver: type) type {
@@ -201,7 +206,7 @@ pub fn For(comptime Host: type) type {
                 node: Graph.NodeView,
                 entries: []const Entry,
                 pending: []const Span = &.{},
-                fallback: Reason,
+                fallback: Binding.Reason,
                 closed: bool = false,
                 context: P.Context,
                 cancellation: if (has_hook) ?r.Cancellation else void,
@@ -231,7 +236,7 @@ pub fn For(comptime Host: type) type {
                     },
                 },
                 request_hash: Fingerprint = .{},
-                unknown: ?Unknown = null,
+                unknown: ?Binding.Unknown = null,
                 actual: encoding.Actual,
                 value_span: Span = undefined,
                 endpoint: Scalars(caps) = undefined,
@@ -293,7 +298,7 @@ pub fn For(comptime Host: type) type {
                     };
                     return op;
                 }
-                fn block(self: *Self, reason: Reason, span: ?Span, uncertainty: ?coverage.Uncertainty) void {
+                fn block(self: *Self, reason: Binding.Reason, span: ?Span, uncertainty: ?coverage.Uncertainty) void {
                     if (self.unknown == null) self.unknown = .{ .reason = reason, .span = span, .uncertainty = uncertainty };
                 }
                 fn beginKey(self: *Self, key: Key) Error!void {

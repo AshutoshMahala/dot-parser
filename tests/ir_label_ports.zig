@@ -50,7 +50,7 @@ const Case = struct {
     value: []const u8 = label,
     shape: []const u8 = "box",
     answer: std.meta.Tag(Source.PortBinding),
-    reason: ?@FieldType(@FieldType(Source.PortBinding, "unknown"), "reason") = null,
+    reason: ?Source.PortBinding.Reason = null,
     candidate: bool = false,
 };
 
@@ -100,10 +100,36 @@ test "Graphviz eligibility is independent of global validity, compass recognitio
         const answer = try result.resolveTailPort((try edges.next()).?, .{});
         try equal(case.answer, std.meta.activeTag(answer));
         if (case.reason) |why| {
-            try equal(why, answer.unknown.reason);
-            try equal(case.candidate, answer.unknown.retained != null);
+            const unknown: Source.PortBinding.Unknown = answer.unknown;
+            try equal(why, unknown.reason);
+            try equal(case.candidate, unknown.retained != null);
         }
     }
+}
+
+test "port lookup uses the logical name and preserves the effective value form" {
+    const input =
+        \\digraph {
+        \\    a [label=<<TABLE><TR><TD PORT="42">cell</TD></TR></TABLE>>];
+        \\    a:42 -> b;
+        \\    a:<42> -> c;
+        \\    a -> d [tailport="42"];
+        \\    a -> e [tailport=<42>];
+        \\    a -> f [tailport="" + <42>];
+        \\}
+    ;
+    var result = try Source.parse(a, input, .{});
+    defer result.deinit();
+    var edges = try result.ir().?.edgeIterator(.{});
+    defer edges.deinit();
+    for ([_]dot.ir.ValueKind{ .string, .string, .string, .markup, .concatenation }) |kind| {
+        const edge = (try edges.next()).?;
+        const value = (try edge.attribute("tailport")).?.value();
+        try equal(kind, value.kind());
+        const binding = try result.resolveTailPort(edge, .{});
+        try bytes("42", binding.resolved.nameSpan().slice(input));
+    }
+    try expect((try edges.next()) == null);
 }
 
 test "effective winners, strict reversal, folded attributes and adjacency" {
@@ -175,7 +201,9 @@ test "deferred label processing captures actual reader settings and consults the
     var edges = try graph.edgeIterator(.{});
     defer edges.deinit();
     const edge = (try edges.next()).?;
-    try equal(.not_requested, (try labels.resolveTailPort(edge, .{})).unknown.reason);
+    const initial: S.PortBinding.Unknown = (try labels.resolveTailPort(edge, .{})).unknown;
+    const reason: Source.PortBinding.Reason = initial.reason;
+    try equal(.not_requested, reason);
     try checked.requestMarkup(a, doc.attributes[0].value);
     try equal(.pending, (try labels.resolveTailPort(edge, .{})).unknown.reason);
     try D.processPendingMarkup(a, &checked, D.DiagnosticSink.discard, .{ .markup = .{ .policy = .{ .validation = .{ .references = .{ .catalog = .graphviz, .severity = .err } } } } });

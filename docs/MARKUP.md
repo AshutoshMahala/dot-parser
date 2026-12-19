@@ -619,10 +619,31 @@ Each declaration uses the original attribute and element. References and
 attribute whitespace follow the settings used to check that fragment,
 including overrides from a delayed batch.
 
-The provider needs a complete Graphviz tree and coverage of element names,
-content, duplicate attributes and references. A disabled or unfinished
-prerequisite can leave the answer unknown. Structural mode has no Graphviz
-port rules. A partial tree can still provide provisional matches.
+**Keep these four checks active** for a definite answer from a standalone
+Graphviz label. The defaults already do this. The provider also needs a
+complete tree. Structural mode has no Graphviz port rules.
+
+| Required check | Markup policy setting |
+| --- | --- |
+| Element names | `validation.graphviz.unknown_element` |
+| Element placement and content | `validation.graphviz.invalid_content` |
+| Repeated attributes on one element | `validation.duplicate_attribute` |
+| [Named references](#named-references) | `validation.references.severity` when enabled, otherwise `validation.graphviz.unknown_reference`. Setting both to `.off` skips the check. |
+
+For example, with `validation.duplicate_attribute = .off`, even a valid table
+with one `TD PORT="p"` gives `.unknown` with reason `.incomplete_label` for
+`a:p`. The cell can still be in `unknown.retained`. A disabled or unfinished
+check prevents a definitive match, a missing-port answer and compass fallback
+whenever the lookup depends on that label. A proven rejection still takes
+precedence over incomplete checks.
+
+**To hide diagnostics, keep the checks enabled.** Both `.err` and `.warning`
+run a check. Changing the severity to `.warning` can change validity and
+fail-fast behavior. It doesn't make a misplaced cell usable. To keep the
+same checks and severity, [filter the sink](ERRORS.md#writing-your-own-sink)
+and return `.proceed` for findings you want to ignore. To discard all DOT and
+markup messages, use `Dot.DiagnosticSink.discard` on the composed profile.
+The result still counts findings.
 
 | Evidence | Effect on the declaration search |
 | --- | --- |
@@ -630,6 +651,7 @@ port rules. A partial tree can still provide provisional matches.
 | `PORT="p" port="q"` on one header | Keep both declarations provisional. The override is unresolved. |
 | `p` and `P` on different cells | Both match. A complete search reports ambiguity. |
 | Ignored attribute, invalid `BORDER` or literal text between otherwise valid table rows | These findings alone leave ports usable if the required checks finish. |
+| Visible text directly inside `TR` alongside otherwise valid cells | The search is incomplete. Readable cells remain provisional. |
 
 These facts are collected during the existing checks. Diagnostic filtering and
 the aggregate error count don't decide eligibility. Turning ports on doesn't

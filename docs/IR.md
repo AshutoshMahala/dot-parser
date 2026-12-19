@@ -1182,13 +1182,39 @@ folding, keeping spaces and non-ASCII case. For example, `a:output` matches
 Compass fallback is case-sensitive and only applies without a colon.
 `a:p:n` looks up `p`. Inspect the suffix separately with `graphvizParts()`.
 
-Use `.unknown` to distinguish a pending or unrequested label from a missing
-port. A stopped batch can leave the label unavailable. Rejected or incomplete
-markup, unreadable names, an empty prefix such as `":n"` and unsupported
-shapes (`record`, `Mrecord`) can also block resolution. On a partial graph,
-a gap affecting orientation, the winning port, shape or label keeps the answer
-uncertain. An unrelated syntax error needn't stop a lookup. See
-[eligibility](MARKUP.md#label-port-eligibility) for the checks that matter.
+**When is a port unknown?** The `.unknown` payload has type
+`Source.PortBinding.Unknown`. Its `reason` field has type
+`Source.PortBinding.Reason`, shared across providers. For example, an editor
+can check whether processing a pending label could help.
+
+```zig
+fn waitingForLabel(unknown: Source.PortBinding.Unknown) bool {
+    return unknown.reason == .pending;
+}
+```
+
+| Reason | What happened |
+| --- | --- |
+| `.not_requested`, `.pending`, `.unavailable` | A needed operand was never selected, is waiting for delayed processing, or has no usable result after processing stopped. |
+| `.incomplete_label` | A tree or [required check](MARKUP.md#label-port-eligibility) is incomplete. Setting even one prerequisite to `.off` can cause this on a valid label. |
+| `.rejected_label` | A check found a disqualifying problem, such as a cell outside a row. |
+| `.unsupported_label`, `.unsupported_form` | The provider can't interpret the label (including `record` and `Mrecord` shapes), or the port has an empty prefix before a colon, as in `a:"":n`. |
+| `.unreadable_name` | A name couldn't be decoded reliably. |
+| `.orientation`, `.port`, `.shape`, `.label` | A gap in the partial graph could change this particular fact. An unrelated syntax error needn't stop a lookup. |
+
+For example, `a:n` can refer to a cell named `n`. If the label search is
+incomplete, the provider can't safely fall back to north. A provisional cell
+can still be useful for navigation. A known absent or empty port needs no
+label checks. To keep lookup working without displaying any diagnostics,
+leave the checks enabled and use `try Source.parse(gpa, source, .{})`.
+The default sink discards messages while preserving the result counts.
+
+**Port names and label trees have different rules.** The request uses the
+logical port name. With a cell declared as `PORT="42"`, all of `a:<42>`,
+`tailport=<42>` and `tailport="" + <42>` can resolve to that cell. The
+effective attribute keeps its value kind (`.string`, `.markup` and
+`.concatenation`, respectively). The standalone markup requirement applies
+to the node's label where the provider looks for declarations.
 
 To visit **all** matches, including provisional ones, drain the iterator.
 
