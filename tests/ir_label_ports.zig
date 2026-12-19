@@ -126,6 +126,10 @@ test "port lookup uses the logical name and preserves the effective value form" 
         const edge = (try edges.next()).?;
         const value = (try edge.attribute("tailport")).?.value();
         try equal(kind, value.kind());
+        if (kind == .string)
+            try equal(42, try value.read(u8))
+        else
+            try expectError(error.UnsupportedValueForm, value.read(u8));
         const binding = try result.resolveTailPort(edge, .{});
         try bytes("42", binding.resolved.nameSpan().slice(input));
     }

@@ -10,6 +10,7 @@ const operands = @import("../dot/identifier_parts.zig");
 const logical = @import("../dot/identifier_value.zig");
 const Unmetered = @import("../dot/identifier_cursor.zig").Unmetered;
 const ports = @import("ports.zig");
+const typed = @import("read.zig");
 
 pub const Kind = enum { string, markup, concatenation };
 pub const OperandKind = enum { string, markup };
@@ -33,6 +34,14 @@ pub fn For(comptime Graph: type, comptime caps: encodings.Capabilities) type {
             }
             pub fn encoding(self: Value) encodings.Actual {
                 return self.graph.source_info.encoding;
+            }
+            /// Read a whole logical string as a decimal integer, boolean or enum.
+            /// Written markup operands require an explicit interpretation.
+            pub fn read(self: Value, comptime T: type) typed.ReadError!T {
+                return typed.read(self, T);
+            }
+            pub fn readWith(self: Value, comptime T: type, options: r.Options) typed.Error!T {
+                return typed.readWith(self, T, options);
             }
             fn reader(self: Value) encodings.Actual {
                 return @import("names.zig").reader(caps, self.encoding());

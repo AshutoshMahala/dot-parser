@@ -1139,6 +1139,83 @@ the Fast machine code of `bench/identifiers.zig` (event-only parsing) and
 `examples/quick_start.zig` (parsing and validating a document) was
 byte-identical with and without it.
 
+### Typed value reads
+
+Measured on macOS arm64 with Zig 0.17.0 during development on top of
+`be03b4f`. [Typed reads](IR.md#typed-value-reads) run only when requested.
+
+**Unused feature.** Compared the same application before and after adding
+the readers. It parsed and checked 20,000 pairs of node and edge statements,
+lowered the Document and looked up `priority` on each node, reading its kind
+and raw spelling. Each row shows milliseconds before / after, medians of
+eight interleaved process runs per build, each with three warmups and 13
+timed iterations.
+
+| Mode | Parse and validate | Lower | Look up and inspect |
+| --- | ---: | ---: | ---: |
+| Fast | 2.435 / 2.431 | 3.760 / 3.733 | 0.1320 / 0.1324 |
+| Safe | 3.112 / 3.129 | 4.926 / 4.906 | 0.1978 / 0.1975 |
+| Small | 3.884 / 3.891 | 5.861 / 5.844 | 0.5614 / 0.5572 |
+
+In all three modes the stripped executables matched byte for byte up to
+the macOS code signature. IR requested bytes stayed at 5,857,584 retained
+and 5,974,744 peak. A value view stayed at 24 bytes and the graph at 488
+bytes in Fast and Small or 504 in Safe. Timing differences were under 0.8%.
+
+Adding a direct `read` to that Fast application's loop grew its machine
+code (`__TEXT,__text`) by 7,376 bytes for `u32`, 8,748 bytes for a four-tag
+enum or 8,792 bytes for a 32-tag enum, each built separately. The file
+size stayed at 305,736 bytes after alignment. These are application deltas,
+including call and error handling. Enum data outside the code section is
+excluded from the instruction counts.
+
+**Reading a selected value.** Run `zig build bench-ir-reads -Doptimize=fast`.
+Times are ns per read in Fast. The benchmark rotates the operation order,
+warms twice and takes the median of nine rounds within one process. Parsing
+and lookup are outside the timer. The session columns include creation,
+`advance` with the given grant and teardown. Owned text includes `toString`,
+`std.fmt.parseInt` or `std.meta.stringToEnum`, and freeing the bytes. The
+reference gives the same answers on these examples but accepts different
+spellings in general.
+
+| Input and type | `read` | `readWith` | Grant 1 | Grant 4096 | Owned text |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `42` as `u32` | 8.6 | 8.7 | 22.4 | 23.5 | 28.1 |
+| `"4" + "2"` as `u32` | 74.0 | 77.4 | 69.3 | 70.8 | 60.3 |
+| 4,094 zeros then `42`, quoted, as `u32` | 1,008 | 1,012 | 23,770 | 937 | 5,664 |
+| `"42x"` as `u32` | 43.5 | 44.9 | 40.1 | 41.0 | 39.7 |
+| `rectangle` in 4 tags | 22.2 | 22.7 | 80.4 | 78.6 | 28.6 |
+| `rectangle` in 32 tags | 33.8 | 33.3 | 80.5 | 89.3 | 32.1 |
+
+All typed routes used zero allocations. The metered session occupied
+200 bytes for `u32` and the larger enum, 192 for the smaller one. The
+owned route requested one allocation of 2–4,096 bytes. It was quicker
+on the short split and invalid inputs. A grant of one forces individual
+steps. Larger grants can process 16 unchanged ASCII bytes together when
+the work limit and next cancellation check allow it. The long example
+benefits particularly from checking blocks of leading zeros.
+
+**Choosing the enum matcher.** Run `zig build bench-ir-enum -Doptimize=fast`,
+or substitute `safe` or `small`. Each cell is direct / sorted ns per tag on
+already decoded bytes. Each round repeats 128 inputs (102 hits and 26 misses)
+2,048 times. The two strategies alternate order, with two warmups and nine
+measured rounds per build. Both check their answers against exact string
+comparisons.
+
+| Tags | Fast | Safe | Small |
+| ---: | ---: | ---: | ---: |
+| 2 | 2.20 / 4.48 | 2.03 / 5.43 | 2.82 / 5.13 |
+| 4 | 3.30 / 8.48 | 3.32 / 8.30 | 5.56 / 7.70 |
+| 7 | 5.80 / 7.95 | 5.38 / 9.81 | 9.24 / 8.55 |
+| 8 | 8.64 / 7.51 | 8.04 / 9.27 | 9.98 / 8.32 |
+| 16 | 18.68 / 10.01 | 17.59 / 11.70 | 19.46 / 9.90 |
+| 32 | 45.50 / 13.65 | 43.60 / 15.43 | 46.41 / 13.60 |
+| 64 | 105.48 / 16.00 | 99.68 / 19.83 | 105.91 / 17.08 |
+
+The crossover varies by build and tag spellings. The reader compares
+directly through seven tags. From eight it narrows a range in a table
+sorted at compile time. Both consume the same reader credits.
+
 ### Label port lookup
 
 Run `zig build bench-ir-label-ports -Doptimize=fast` for the current
@@ -2929,6 +3006,8 @@ The other benchmarks cover both scanners where it matters.
 | `bench-ir-edge-sessions` (unreleased) | Direct against resumable edge streaming | |
 | `bench-ir-query-sessions` (unreleased) | Direct against resumable `hasEdge` and membership queries | |
 | `bench-ir-attribute-sessions` (unreleased) | Direct against resumable attribute lookups and reads | |
+| `bench-ir-reads` (unreleased) | Typed reads, bounded reads, sessions and conversion of owned text | |
+| `bench-ir-enum` (unreleased) | Direct and sorted incremental tag matching | |
 | `bench-ir-query-indexes` (unreleased) | Optional query indexes: lowering, memory, repeated queries | |
 | `bench-ir-adjacency` (unreleased) | Optional adjacency: building, walking, memory | |
 | `bench-ir-fixed` (unreleased) | Fixed-storage lowering: sizing, allocator calls, memory, time | |

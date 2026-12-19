@@ -136,6 +136,12 @@ pub fn build(b: *std.Build) void {
         .{ .name = "ir_attribute_runtime", .message = "unknown IR attribute session option: policy" },
         .{ .name = "ir_attribute_limit", .message = "unknown IR option field: max_wrok" },
         .{ .name = "ir_attribute_view", .message = "attribute sessions require a compatible IR component view" },
+        .{ .name = "ir_read_type", .message = "typed IR reads require an integer, bool or exhaustive enum" },
+        .{ .name = "ir_read_width", .message = "typed IR integer reads require 1 to 128 bits" },
+        .{ .name = "ir_read_enum", .message = "typed IR reads require a nonempty exhaustive enum" },
+        .{ .name = "ir_read_view", .message = "readSession requires a compatible IR value view" },
+        .{ .name = "ir_read_metering", .message = "metering is disabled; use run()" },
+        .{ .name = "ir_read_topology", .message = "IR attributes are disabled; enable .capabilities.attributes for attribute access and effective ports" },
         .{ .name = "ir_fixed_edge_metering", .message = "metering is disabled; use run()" },
         .{ .name = "ir_fixed_attributes_metering", .message = "metering is disabled; use run()" },
         .{ .name = "ir_fixed_edge_runtime", .message = "unknown IR edge session option: policy" },
@@ -789,6 +795,23 @@ pub fn build(b: *std.Build) void {
     }) });
     b.step("bench-ir-label-ports", "Measure retained label costs and bounded port resolution").dependOn(&b.addRunArtifact(label_ports).step);
     check_benches.dependOn(&label_ports.step);
+    const enum_matcher = b.createModule(.{ .root_source_file = b.path("src/ir/read_enum.zig"), .target = target, .optimize = optimize });
+    const ir_enum = b.addExecutable(.{ .name = "ir_enum", .root_module = b.createModule(.{
+        .root_source_file = b.path("bench/ir_enum.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "ir_enum", .module = enum_matcher }},
+    }) });
+    b.step("bench-ir-enum", "Compare direct and sorted incremental enum matching (CSV)").dependOn(&b.addRunArtifact(ir_enum).step);
+    check_benches.dependOn(&ir_enum.step);
+    const ir_reads = b.addExecutable(.{ .name = "ir_reads", .root_module = b.createModule(.{
+        .root_source_file = b.path("bench/ir_reads.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "dot_parser", .module = mod }},
+    }) });
+    b.step("bench-ir-reads", "Compare typed value reads, sessions and owned conversion (CSV)").dependOn(&b.addRunArtifact(ir_reads).step);
+    check_benches.dependOn(&ir_reads.step);
     const ir_values_bench = b.addExecutable(.{ .name = "ir_values_bench", .root_module = b.createModule(.{
         .root_source_file = b.path("bench/ir_values.zig"),
         .target = target,

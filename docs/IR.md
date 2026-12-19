@@ -94,6 +94,7 @@ What `dot.ir.parse` does:
 | Get every edge, one at a time or as an array | [Expand edges](#expand-edges) |
 | Walk the edges at each node | [Walk the edges at a node](#walk-the-edges-at-a-node) |
 | Read attribute values, defaults and ports | [Read effective attributes](#read-effective-attributes) |
+| Read a value as an integer, boolean or enum | [Typed value reads](#typed-value-reads) |
 | Walk a label tree that DOT already checked | [Reuse markup results](#reuse-markup-results) |
 | Follow an edge port into a table or cell | [Resolve label ports](#resolve-label-ports) |
 | Keep only topology, add indexes, read UTF-16/32 | [Choose what the graph keeps](#choose-what-the-graph-keeps) |
@@ -899,6 +900,7 @@ or parses its markup.
 | `{f}` / `writeLogical(writer)` | The joined logical text; only writer errors |
 | `toString(allocator)` | The joined text as owned bytes; you free them |
 | `kindWith`, `partsWith`, `writeLogicalWith`, `toStringWith` | The same with [limits and cancellation](#passing-limits-and-cancellation) |
+| `try value.read(T)` / `try value.readWith(T, options)` | A [typed value](#typed-value-reads) without allocating a joined string |
 
 **Operands.** Each operand has `kind()` (`.string` or `.markup`), `raw()`,
 `span()`, `innerSpan()`, `encoding()`, `form()` (bare, numeral, quoted or html),
@@ -920,8 +922,8 @@ number spellings: DOT `"a&amp;b"` stays `a&amp;b`. There is no text extraction,
 HTML escaping, rendering or `\N` substitution. UTF-16 and UTF-32 are written as
 UTF-8; UTF-8 and ASCII bytes are kept.
 
-**Costs.** Ordinary access is unmetered, not constant time. The `With` forms
-charge the source bytes they read or skip (including repeated look-ahead) and the
+**Costs.** Ordinary access can scan the value. The four `With` forms for
+spelling and text charge the source bytes they read or skip (including repeated look-ahead) and the
 bytes they write, before doing the work, and check cancellation inside long
 operands: a hook can be called as often as once per source code unit, so keep it
 cheap. Writer calls and allocation can't be interrupted. A `partsWith` budget
@@ -929,6 +931,96 @@ covers the iterator's whole life; its errors are final and repeat, and it needs
 no `deinit()`. `toString` makes two passes (count, then write) and one exact
 allocation; both passes share the budget, and on failure nothing is returned.
 Writer-based calls may have written a prefix when they fail.
+
+### Typed value reads
+
+Use `read(T)` when your application knows the type. Given a node with
+`priority="0" + "42"`, this prints `42` and leaves both operands intact.
+
+```zig
+if (node.attribute("priority")) |attr| {
+    const priority = try attr.value().read(u8);
+    std.debug.print("{d}\n", .{priority});
+}
+```
+
+The same call works on effective values from scopes, nodes, streamed edges
+and materialized edges with attributes. Lookup and conversion are separate.
+On a partial graph, reading an `.unknown` answer's retained candidate leaves
+the answer uncertain. Conversion never changes graph validity or diagnostics.
+
+| Destination `T` | Accepted logical text |
+| --- | --- |
+| Signed or unsigned integer, 1–128 bits | One or more ASCII decimal digits, including leading zeros. Only signed types accept a leading `-`, including `-0`. |
+| `bool` | Exactly `true` or `false` |
+| Nonempty exhaustive enum | Exact UTF-8 tag names. For `enum { box, @"in progress" }`, `"in progress"` matches `.@"in progress"`. Case and Unicode spelling matter. |
+
+Other types and empty or malformed enum names are compile errors. The reader
+uses the whole logical DOT string, including quote escapes and continuations.
+It never trims spaces, guesses units, folds case or applies renderer rules.
+For example, `"42px"` fails as an integer. A written markup operand requires
+an explicit interpretation, even if its contents look numeric.
+
+An [endpoint port](#endpoint-ports) is a derived string. Both `a:42` and
+`a:<42>` give a `tailport` readable as `u8`. An explicit `tailport=<42>`
+keeps its markup form and fails that read. All three can still [resolve
+the same port](#resolve-label-ports).
+
+**Errors.** A missing key gives no value to read. A present value can return
+one of these `dot.ir.ReadError` reasons.
+
+| Reason | Location reported by a session |
+| --- | --- |
+| `ImplicitEmpty` | No written spelling, so no location |
+| `EmptyValue` | The entire empty expression, such as `"" + ""` |
+| `InvalidValue` | The first impossible character, or the whole expression for an incomplete spelling such as `"tru"` |
+| `ValueOverflow` | The first digit outside the destination range in an otherwise valid number |
+| `InvalidIdentifier` | Malformed encoded input, including raw bytes preserved by ASCII or UTF-8 lowering |
+| `UnsupportedValueForm` | The opening `<` of the first markup operand |
+
+The reader checks the remaining syntax after overflow. As `u8`, `"256"`
+overflows at `6` and `"256x"` fails at `x`. A host reader failure takes
+priority over either, so `"256x" + <2>` fails at `<`.
+
+**Bounded reads.** `read(T)` is unmetered. Use
+`try value.readWith(u8, .{ .limits = .{ .max_work = 256 } })` for a bounded
+call. It accepts `dot.ir.Options`, honors a supplied cancellation hook and
+uses the graph's limits unless replaced. To pause or get an error location,
+use a [session](#what-every-session-has-in-common). `run()` works even with
+metering off.
+
+```zig
+var op = try IR.readSession(value, u8, .{});
+defer op.deinit();
+switch (op.run().outcome.?) {
+    .success => |n| std.debug.print("priority {d}\n", .{n}),
+    .failure => |err| {
+        if (op.problem()) |problem| {
+            if (problem.location) |loc|
+                std.debug.print("priority at byte {d}\n", .{loc.span.start});
+        }
+        return err;
+    },
+}
+```
+
+Keep the graph, storage and immutable source alive until `deinit()`. The
+returned scalar and copied `ReadProblem` need no storage from the graph.
+`problem()` returns a reason and optional `dot.logical.SourceLocation` only
+after a conversion failure. Spans and operand starts use original file bytes,
+including UTF-16/32. A synthesized port colon gets an enclosing span.
+Cancellation or exhausted work gives `Cancelled` or `WorkLimit` without a
+conversion problem or a partial answer.
+
+Each credit covers one bounded reader step, including pending steps, the
+conversion and the final end or failure. For a fully traversed written string
+count the source code units including quotes, comments and glue, add one per
+separately emitted escape tail, then one for end. `"4" + "2"` takes 10 credits.
+With metering on, `op.advance(9)` pauses before end and `op.advance(1)` finishes.
+An implicit empty takes one credit. Derived ports count name-reader steps
+through each component's end, plus one step for a joining colon. Batches stay
+within the grant, total work limit and cancellation interval. Only `max_work`
+applies. No read allocates scratch and `peakBytes()` is zero.
 
 ### Reuse markup results
 
@@ -2319,6 +2411,11 @@ This is [resumable_attributes.zig](../examples/resumable_attributes.zig).
 | `IR.PartialAttributeSession` | `Knowledge(?AttributeView)` in `outcome.success` | The same |
 | `IR.AttributesSession` | `AttributeView` in `progress.attribute` | The same plus `attribute`, `attributes_emitted` |
 | `IR.PartialAttributesSession` | `Knowledge(AttributeView)` in `progress.attribute` | The same as `AttributesSession` |
+| `IR.ReadSession(T)` | `T` in `outcome.success` for [typed reads](#typed-value-reads) on either graph | `work_used`, `total_work`, `outcome` |
+
+`IR.readSession` takes a value after lookup. The same session type handles
+confirmed values and provisional candidates, since the caller has already
+handled `Knowledge`. The following rules apply to lookup and listing.
 
 - The view is passed by value and the session type is picked from it. Node,
   scope, streamed-edge, materialized-edge (with attributes) and adjacency views
@@ -2372,6 +2469,11 @@ with small fixed transitions and the final coverage check folded in.
 Attribute sessions: hashing up to 64 key bytes, decoding one name or glue unit or
 pending UTF-8 byte, one table, map, membership or coverage probe, one
 contribution or attribute visit, setting up one winner, or one small phase step.
+
+[Typed value reads](#typed-value-reads) count one logical reader step per
+credit. An enum step compares at most four UTF-8 bytes against the
+compile-time tag set. Each byte costs up to seven direct comparisons or
+two binary searches within the remaining candidates.
 
 Label port sessions use one single-key attribute step, bounded name step,
 operand lookup probe, cursor or reader step, target check, scalar comparison
@@ -2429,6 +2531,9 @@ graph sizes. There is no "zero means unlimited".
 - A limit or cancellation is always an error, **never** `false`, absence, or a
   shorter graph presented as complete. A failed one-shot call frees what it
   allocated; an iterator still needs `deinit()`.
+- `readWith` and `IR.readSession` use the same [reader credits](#typed-value-reads).
+  A `readWith` hook is checked before each step. A session follows its profile's
+  cancellation interval.
 - Direct graph queries and pull iterators use coarser work units (table probes,
   comparisons, traversal steps) than sessions. Name operations are charged by
   their byte length and checked around each call. Allocation, copying during
@@ -2439,7 +2544,8 @@ graph sizes. There is no "zero means unlimited".
 
 ### Errors
 
-Core graph operations use `dot.ir.Error`.
+Core graph operations use `dot.ir.Error`. [Typed reads](#typed-value-reads)
+have a separate `dot.ir.ReadError` set.
 
 | Error | Meaning |
 | --- | --- |
@@ -2526,6 +2632,7 @@ Measured numbers are in [Performance](PERFORMANCE.md).
 | `MaterializedTopology` | Topology-only materialized result |
 | `ResolvedAttribute`, `AttributeValue`, `AttributeOrigin`, `PortReference`, `PortAttributeKey` | Attribute details |
 | `ValueKind`, `OperandKind`, `EncodedFragment`, `Compass` | Value and port helpers |
+| `ReadError`, `ReadProblem` | [Typed conversion](#typed-value-reads) reasons and source locations |
 | `Knowledge`, `Uncertainty`, `CoverageGap` | Partial answers |
 | `GraphCapacities`, `LoweringScratchCapacities`, `EdgeScratchCapacities`, `AttributeScratchCapacities`, `MaterializedCapacities`, `MaterializationScratchCapacities` | Fixed-storage capacities |
 | `StorageShortfall`, `Resource` | Shortfall details |
@@ -2550,6 +2657,7 @@ Measured numbers are in [Performance](PERFORMANCE.md).
 | `edgeSession`, `edgeSessionIn`, `EdgeSession`, `PartialEdgeSession`, `FixedEdgeSession`, `FixedPartialEdgeSession` | Edge streams in small steps |
 | `hasEdgeSession`, `containsSession`, `HasEdgeSession`, `PartialHasEdgeSession`, `ContainsSession`, `PartialContainsSession` | Queries in small steps |
 | `attributeSession`, `attributesSession`, `attributesSessionIn`, `AttributeSession`, `PartialAttributeSession`, `AttributesSession`, `PartialAttributesSession`, `FixedAttributesSession`, `FixedPartialAttributesSession` | Attribute access in small steps |
+| `readSession(value, T, options)`, `ReadSession(T)` | Read a single effective value in small steps |
 | `validatePolicy(policy)` | Check a runtime override (runtime-policy profiles only) |
 
 ### `Graph`
@@ -2579,6 +2687,7 @@ Views on a `Graph`:
 | Adjacency node view | The node view's calls plus `edges(.{ .direction })` and `edgeCount(.{ .direction })`; `mentions()` on partial results |
 | Adjacency entry | `neighbor()`, `edge()`, `directions()` |
 | Attribute view | `key()`, `value()`, `{f}`, `.resolved` |
+| Value view | [Spelling, operands and joined text](#values-spelling-operands-and-joined-text), `read(T)`, `readWith(T, options)` |
 
 `PartialGraph` calls are in the [partial API](#partial-api) table.
 
@@ -2618,6 +2727,7 @@ Benchmarks (add `-Doptimize=fast`; most also run with `safe` or `small`):
 | `bench-ir-edge-sessions` | Direct and step-by-step edge streaming |
 | `bench-ir-query-sessions` | Direct and step-by-step `hasEdge` and `contains` |
 | `bench-ir-attribute-sessions` | Direct and step-by-step attribute access |
+| `bench-ir-reads`, `bench-ir-enum` | Typed reads, allocation costs and enum matching strategies |
 | `bench-ir-label-ports` | Retained labels with ports off and on, lookup cost, work and session size |
 | `bench-ir-query-indexes` | Index build cost, memory and repeated queries |
 | `bench-ir-partial` | Partial lowering and queries; `-- --attributes-only` for node and scope iteration |

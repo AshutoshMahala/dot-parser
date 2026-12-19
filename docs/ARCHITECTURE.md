@@ -227,7 +227,7 @@ encodings are read.
 | `lowering_types.zig` | State records shared by the direct and step-by-step builders |
 | `lowering_storage.zig` | Chooses growable or caller-owned pools at compile time |
 | `session_storage.zig` | Grows session buffers by copying in small, charged chunks |
-| `names.zig` | Node and subgraph identity: hashing and comparing names by value |
+| `names.zig` | Node and subgraph identity, plus incremental decoding shared by port lookups and typed reads |
 | `topology.zig` | The graph type: nodes, subgraphs, mentions, connections and their queries |
 | `topology_storage.zig` | Keeps connections and their ports in one allocation |
 | `partial.zig` | The partial graph type and its known-or-unknown queries |
@@ -246,6 +246,10 @@ encodings are read.
 | `attribute_session.zig` | Attribute lookup and listing in small steps |
 | `query_storage.zig` | Caller-owned scratch for edge streaming and attribute listing |
 | `values.zig` | Value views: spelling, kind, parts and joined text |
+| `read.zig` | Direct, bounded and resumable typed reads of a value view |
+| `read_input.zig` | Original source locations and bounded steps over written values and derived ports |
+| `read_scalar.zig` | Decimal, boolean and enum conversion, with error precedence and optional locations |
+| `read_enum.zig` | Incremental exact tag matching by direct comparison or a sorted compile-time table |
 | `ports.zig` | `tailport` and `headport` values from written `a:p` endpoints |
 | `label_ports.zig` | Bounded lookup of effective edge ports in retained labels, including partial evidence and match streams |
 | `port_views.zig` | Views of a written port, and Graphviz's reading of it |

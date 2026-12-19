@@ -5,6 +5,40 @@ const parsed_name = @import("../dot/parsed_name.zig");
 const resources = @import("resources.zig");
 const Error = resources.Error;
 
+/// Name emits UTF-8 bytes, one bounded transition at a time. Reassemble
+/// scalars so that comparison never depends on the physical source encoding.
+pub fn Scalars(comptime caps: encoding.Capabilities) type {
+    return struct {
+        name: @import("lowering_primitives.zig").Name(caps),
+        bytes: [4]u8 = undefined,
+        buffered: u3 = 0,
+        needed: u3 = 0,
+        const Next = union(enum) { pending, end, invalid, scalar: u21 };
+        pub fn step(self: *@This()) Error!Next {
+            const value = self.name.step() catch |err| switch (err) {
+                error.InvalidIdentifier => return .invalid,
+                else => return err,
+            };
+            switch (value) {
+                .pending => return .pending,
+                .end => return if (self.buffered == 0) .end else .invalid,
+                .byte => |b| {
+                    if (self.buffered == 0) {
+                        if (b < 128) return .{ .scalar = b };
+                        if (self.name.actual == .ascii) return .invalid;
+                        self.needed = std.unicode.utf8ByteSequenceLength(b) catch return .invalid;
+                    }
+                    self.bytes[self.buffered] = b;
+                    self.buffered += 1;
+                    if (self.buffered < self.needed) return .pending;
+                    self.buffered = 0;
+                    return .{ .scalar = std.unicode.utf8Decode(self.bytes[0..self.needed]) catch return .invalid };
+                },
+            }
+        }
+    };
+}
+
 /// ASCII-admitted text is byte-compatible with the UTF-8 reader. Every IR
 /// reader selection goes through here; an unmapped `.ascii` is unreachable
 /// in a UTF-8-only profile.

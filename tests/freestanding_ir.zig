@@ -152,6 +152,26 @@ fn fixedLowering(comptime with_attributes: bool, source: [*]const u8, length: u3
     const lowered = IR.lowerPartialIn(doc, memory, options);
     return if (lowered.graph) |graph| graph.nodeCount() else 0;
 }
+export fn typed_reads(source: [*]const u8, length: u32, memory: [*]u8, capacity: u32) u32 {
+    const IR = dot.ir.Lowering(.{ .policy = .{ .execution = .{ .metering = true } } });
+    var fixed = std.heap.FixedBufferAllocator.init(memory[0..capacity]);
+    var result = IR.parse(fixed.allocator(), source[0..length], .{}) catch return 0;
+    defer result.deinit();
+    const graph = result.ir() orelse return 0;
+    var nodes = graph.nodeIterator();
+    const node = nodes.next() orelse return 0;
+    const job = node.attribute("job") orelse return 0;
+    const status = job.value().read(enum { pending, active, paused, cancelled, stopped, skipped, failed, done }) catch return 0;
+    if (status != .active) return 0;
+    const priority = node.attribute("priority") orelse return 0;
+    var op = IR.readSession(priority.value(), u32, .{}) catch return 0;
+    defer op.deinit();
+    while (op.advance(32).outcome == null) {}
+    return switch (op.outcome.?) {
+        .success => |value| value,
+        .failure => 0,
+    };
+}
 export fn resumable_attributes(source: [*]const u8, length: u32, memory: [*]u8, capacity: u32) u32 {
     const IR = dot.ir.Lowering(.{ .policy = .{ .execution = .{ .metering = true } } });
     var fixed = std.heap.FixedBufferAllocator.init(memory[0..capacity]);

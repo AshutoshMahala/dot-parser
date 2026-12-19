@@ -42,39 +42,7 @@ const Fingerprint = struct {
     }
 };
 
-/// Name emits UTF-8 bytes, one bounded transition at a time. Reassemble
-/// scalars so that comparison never depends on the physical source encoding.
-fn Scalars(comptime caps: encoding.Capabilities) type {
-    return struct {
-        name: @import("lowering_primitives.zig").Name(caps),
-        bytes: [4]u8 = undefined,
-        buffered: u3 = 0,
-        needed: u3 = 0,
-        const Next = union(enum) { pending, end, invalid, scalar: u21 };
-        fn step(self: *@This()) Error!Next {
-            const value = self.name.step() catch |err| switch (err) {
-                error.InvalidIdentifier => return .invalid,
-                else => return err,
-            };
-            switch (value) {
-                .pending => return .pending,
-                .end => return if (self.buffered == 0) .end else .invalid,
-                .byte => |b| {
-                    if (self.buffered == 0) {
-                        if (b < 128) return .{ .scalar = b };
-                        if (self.name.actual == .ascii) return .invalid;
-                        self.needed = std.unicode.utf8ByteSequenceLength(b) catch return .invalid;
-                    }
-                    self.bytes[self.buffered] = b;
-                    self.buffered += 1;
-                    if (self.buffered < self.needed) return .pending;
-                    self.buffered = 0;
-                    return .{ .scalar = std.unicode.utf8Decode(self.bytes[0..self.needed]) catch return .invalid };
-                },
-            }
-        }
-    };
-}
+const Scalars = @import("names.zig").Scalars;
 
 fn BaseEdge(comptime Edge: type) type {
     if (@hasDecl(Edge, "attributeSessionView")) {

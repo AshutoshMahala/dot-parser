@@ -51,6 +51,8 @@ pub const PortAttributeKey = @import("ir/ports.zig").Key;
 pub const PortReference = @import("ir/attributes.zig").PortReference;
 pub const Compass = @import("ir/port_views.zig").Compass;
 pub const ValueKind = @import("ir/values.zig").Kind;
+pub const ReadError = @import("ir/read.zig").ReadError;
+pub const ReadProblem = @import("ir/read.zig").ReadProblem;
 pub const OperandKind = @import("ir/values.zig").OperandKind;
 pub const EncodedFragment = @import("ir/values.zig").EncodedFragment;
 pub const parse = @import("ir/parse.zig").parse;
@@ -193,6 +195,13 @@ pub fn Lowering(comptime config: Config) type {
             const G = @TypeOf(graph.*);
             if (G != Graph and G != PartialGraph) @compileError("edgeSessionIn requires this profile's complete or partial IR type");
             return (if (G == PartialGraph) FixedPartialEdgeSession else FixedEdgeSession).initIn(graph, memory, options);
+        }
+        /// Complete and partial lookups both supply a single borrowed value.
+        pub fn ReadSession(comptime T: type) type {
+            return @import("ir/read.zig").Session(T, config);
+        }
+        pub fn readSession(value: anytype, comptime T: type, options: ReadSession(T).Options) !ReadSession(T) {
+            return ReadSession(T).init(value, options);
         }
         fn AttributeOperation(comptime View: type, comptime all: bool) type {
             if (AttributeSession.accepts(View)) return if (all) AttributesSession else AttributeSession;
