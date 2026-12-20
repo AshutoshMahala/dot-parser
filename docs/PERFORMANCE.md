@@ -1249,6 +1249,62 @@ The crossover varies by build and tag spellings. The reader compares
 directly through seven tags. From eight it narrows a range in a table
 sorted at compile time. Both consume the same reader credits.
 
+### Custom value readers
+
+Run `zig build bench-ir-custom-reads -Doptimize=fast` or substitute `safe`
+or `small`. The [benchmark](../bench/ir_custom_reads.zig) counts decimal digits
+in one retained value and rejects other characters. The manual loop uses
+the same decoder and reader on these UTF-8 strings. The IR calls also handle
+other value forms, error precedence and the reader's finish bound.
+
+Measured on macOS arm64 with Zig 0.17.0 during development against
+`f7356a1`. The [two ways to select a reader](IR.md#custom-value-readers)
+produced identical machine instructions in two builds that each exercised
+direct, bounded and session calls. The digit counter's metered session used
+**192 bytes inline** and zero heap scratch. A different reader's state and
+result types can change that size.
+
+Times in **ns per value** exclude lookup and construction. Each cell is the
+median of five runs, each taking the median of nine rounds after two warmups
+and rotating the order of the operations. The split input is `"12" + "34"`.
+The long comment sits between operands. The late failure comes from a
+non-digit after 4,096 digits.
+
+| Fast input | Manual | `read` | `readAs` | `readAsWith` | Grant 1 | Grant 4096 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `1234` | 25.5 | 31.0 | 30.5 | 30.9 | 35.3 | 31.0 |
+| Split | 60.1 | 72.3 | 71.8 | 77.6 | 83.1 | 73.9 |
+| 4 KiB comment | 9,120 | 16,083 | 16,124 | 13,309 | 16,370 | 14,118 |
+| Late failure | 19,177 | 22,156 | 22,208 | 27,900 | 25,185 | 24,050 |
+
+The largest relative cost here was skipping a long comment. Those steps
+still traverse the host cursor and produce no scalar for the custom reader.
+The manual loop is specialized to written UTF-8 strings.
+
+**Impact on existing applications.** The [20,000-pair workload](#typed-value-reads)
+and a separate mixed built-in reader benchmark each produced identical
+`__TEXT,__text` and `__TEXT,__const` sections before and after adding custom
+readers in Fast, Safe and Small. Individual integer and float probes also
+matched. Isolated enum and boolean probes had the same instruction count
+and size with a different immediate error number. The enum declared an
+unused reader with 1 MiB of inline state.
+
+| Mode | Default workload, before / after (ms) | Change in built-in time |
+| --- | ---: | ---: |
+| Fast | 6.218 / 6.205 | −0.51% |
+| Safe | 7.653 / 7.611 | +0.26% |
+| Small | 9.904 / 9.816 | +0.11% |
+
+Default times are medians of eight interleaved process runs per build,
+summing the parse, lower and lookup medians within each run. IR memory
+stayed at 5,857,584 bytes retained and 5,974,744 peak. The built-in column
+uses the geometric mean of after/before ratios for 13 inputs, four call
+styles (direct, bounded and both grants) and two passes. Each pass used
+six paired runs per build. The second reversed the starting order.
+The same benchmark with a boolean case added ran on both revisions.
+Session sizes and allocation counts matched. Treat the small differences
+as timing variation.
+
 ### Label port lookup
 
 Run `zig build bench-ir-label-ports -Doptimize=fast` for the current
@@ -3040,6 +3096,7 @@ The other benchmarks cover both scanners where it matters.
 | `bench-ir-query-sessions` (unreleased) | Direct against resumable `hasEdge` and membership queries | |
 | `bench-ir-attribute-sessions` (unreleased) | Direct against resumable attribute lookups and reads | |
 | `bench-ir-reads` (unreleased) | Typed reads, bounded reads, sessions and conversion of owned text | |
+| `bench-ir-custom-reads` (unreleased) | Both custom reader forms, bounded calls and sessions compared with a manual scalar loop | |
 | `bench-ir-enum` (unreleased) | Direct and sorted incremental tag matching | |
 | `bench-ir-query-indexes` (unreleased) | Optional query indexes: lowering, memory, repeated queries | |
 | `bench-ir-adjacency` (unreleased) | Optional adjacency: building, walking, memory | |

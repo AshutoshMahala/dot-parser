@@ -203,6 +203,13 @@ pub fn Lowering(comptime config: Config) type {
         pub fn readSession(value: anytype, comptime T: type, options: ReadSession(T).Options) !ReadSession(T) {
             return ReadSession(T).init(value, options);
         }
+        /// The explicit reader and its destination's default share a session type.
+        pub fn ReadAsSession(comptime R: type) type {
+            return @import("ir/read.zig").SessionAs(R, config);
+        }
+        pub fn readAsSession(value: anytype, comptime R: type, options: ReadAsSession(R).Options) !ReadAsSession(R) {
+            return ReadAsSession(R).init(value, options);
+        }
         fn AttributeOperation(comptime View: type, comptime all: bool) type {
             if (AttributeSession.accepts(View)) return if (all) AttributesSession else AttributeSession;
             if (PartialAttributeSession.accepts(View)) return if (all) PartialAttributesSession else PartialAttributeSession;

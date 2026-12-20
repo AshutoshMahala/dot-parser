@@ -5,11 +5,38 @@ const support = @import("parser_support");
 const execution = @import("execution_policy.zig");
 const r = @import("resources.zig");
 const scalar = @import("read_scalar.zig");
+const custom = @import("read_custom.zig");
 const Cursor = @import("read_input.zig").Cursor;
 const width = support.logical.ascii_width;
 pub const ReadError = scalar.ReadError;
 pub const ReadProblem = scalar.ReadProblem;
 pub const Error = ReadError || error{ WorkLimit, Cancelled };
+
+pub fn Result(comptime T: type, comptime bounded: bool) type {
+    if (@typeInfo(T) == .@"struct") return ResultAs(custom.owned(T), bounded);
+    return (if (bounded) Error else ReadError)!T;
+}
+
+pub fn ResultAs(comptime R: type, comptime bounded: bool) type {
+    const C = custom.For(R);
+    return (if (bounded) C.Bounded else C.Direct)!C.Value;
+}
+
+pub fn readAs(value: anytype, comptime R: type, comptime bounded: bool, options: r.Options) ResultAs(R, bounded) {
+    const Graph = @TypeOf(value.graph.*);
+    comptime @import("representation.zig").requireAttributes(Graph.capabilities.attributes);
+    var cursor = Cursor(Graph.source_capabilities).init(value);
+    var converter: custom.For(R).Converter(false) = .{};
+    var remaining = if (bounded) (options.limits orelse value.graph.limits).max_work else {};
+    while (true) {
+        if (bounded) {
+            if (options.cancellation) |hook| if (hook.requested()) return error.Cancelled;
+            if (remaining == 0) return error.WorkLimit;
+            remaining -= 1;
+        }
+        if (try converter.step(&cursor)) |answer| return answer;
+    }
+}
 
 inline fn short(comptime T: type, cursor: anytype, converter: *scalar.Converter(T, false), available: u64) ReadError!?T {
     const text = cursor.shortAscii(available) orelse return null;
@@ -18,7 +45,8 @@ inline fn short(comptime T: type, cursor: anytype, converter: *scalar.Converter(
     return converter.consume(.end, cursor.whole);
 }
 
-pub fn read(value: anytype, comptime T: type) ReadError!T {
+pub fn read(value: anytype, comptime T: type) Result(T, false) {
+    if (@typeInfo(T) == .@"struct") return readAs(value, custom.owned(T), false, .{});
     const Graph = @TypeOf(value.graph.*);
     comptime @import("representation.zig").requireAttributes(Graph.capabilities.attributes);
     if (@typeInfo(T) == .float) return readFloat(value, T, false, .{});
@@ -31,7 +59,8 @@ pub fn read(value: anytype, comptime T: type) ReadError!T {
     }
 }
 
-pub fn readWith(value: anytype, comptime T: type, options: r.Options) Error!T {
+pub fn readWith(value: anytype, comptime T: type, options: r.Options) Result(T, true) {
+    if (@typeInfo(T) == .@"struct") return readAs(value, custom.owned(T), true, options);
     const Graph = @TypeOf(value.graph.*);
     comptime @import("representation.zig").requireAttributes(Graph.capabilities.attributes);
     if (@typeInfo(T) == .float) return readFloat(value, T, true, options);
@@ -108,19 +137,33 @@ fn readFloat(value: anytype, comptime T: type, comptime bounded: bool, options: 
 }
 
 pub fn Session(comptime T: type, comptime config: anytype) type {
+    if (@typeInfo(T) == .@"struct") return SessionAs(custom.owned(T), config);
+    return Driver(T, null, config);
+}
+
+pub fn SessionAs(comptime R: type, comptime config: anytype) type {
+    const C = custom.For(R);
+    return Driver(C.Value, C, config);
+}
+
+fn Driver(comptime T: type, comptime Reader: ?type, comptime config: anytype) type {
     const rep = @import("representation.zig").Identity.from(config);
     comptime @import("representation.zig").requireAttributes(rep.attributes);
     const baseline = comptime execution.resolve(.{}, config.policy);
     const has_hook = config.runtime_policy or baseline.cancellation;
+    const Failure = if (Reader) |C| C.Bounded else Error;
+    const Converter = if (Reader) |C| C.Converter(true) else scalar.Converter(T, true);
+    const floating = Reader == null and @typeInfo(T) == .float;
     const Polling = support.execution.CancellationPolling(has_hook, if (config.runtime_policy) null else baseline.cancellation_interval);
     return struct {
         const Self = @This();
         pub const Options = execution.OptionsFor(config);
-        pub const Outcome = union(enum) { success: T, failure: Error };
+        pub const Problem = if (Reader) |C| C.Problem else ReadProblem;
+        pub const Outcome = union(enum) { success: T, failure: Failure };
         pub const Progress = struct { work_used: u32, total_work: u64, outcome: ?Outcome };
 
         cursor: Cursor(rep.encodings),
-        converter: scalar.Converter(T, true) = if (@typeInfo(T) == .float) .init() else .{},
+        converter: Converter = if (floating) .init() else .{},
         max_work: u64,
         total_work: u64 = 0,
         cancellation: if (has_hook) ?r.Cancellation else void,
@@ -144,11 +187,14 @@ pub fn Session(comptime T: type, comptime config: anytype) type {
         }
 
         /// An unfinished read, cancellation or work limit publishes no problem.
-        pub fn problem(self: *const Self) ?ReadProblem {
+        pub fn problem(self: *const Self) ?Problem {
             const outcome = self.outcome orelse return null;
             const err = switch (outcome) {
                 .success => return null,
-                .failure => |err| switch (err) {
+                .failure => |err| if (Reader != null) switch (err) {
+                    error.Cancelled, error.WorkLimit, error.InvalidReader => return null,
+                    else => |reason| reason,
+                } else switch (err) {
                     error.Cancelled, error.WorkLimit => return null,
                     else => |reason| reason,
                 },
@@ -174,7 +220,7 @@ pub fn Session(comptime T: type, comptime config: anytype) type {
             var used: u32 = 0;
             while (used < grant) {
                 if (has_hook and polling.due(interval) and used != 0 and !execution.pollSession(self, true)) break;
-                if (@typeInfo(T) == .float) {
+                if (floating) {
                     const available = if (has_hook) @min(grant - used, polling.allowance()) else grant - used;
                     if (!self.converter.finishing()) {
                         const n = if (available == 1)
@@ -186,7 +232,7 @@ pub fn Session(comptime T: type, comptime config: anytype) type {
                         self.total_work += n;
                         if (n == available) continue;
                     }
-                } else if (grant - used >= width and (!has_hook or polling.allowance() >= width) and self.cursor.batch(&self.converter)) {
+                } else if (Reader == null and grant - used >= width and (!has_hook or polling.allowance() >= width) and self.cursor.batch(&self.converter)) {
                     polling.spend(width);
                     used += width;
                     self.total_work += width;

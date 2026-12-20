@@ -35,13 +35,20 @@ pub fn For(comptime Graph: type, comptime caps: encodings.Capabilities) type {
             pub fn encoding(self: Value) encodings.Actual {
                 return self.graph.source_info.encoding;
             }
-            /// Read a whole logical string as an integer, f32, f64, boolean or enum.
+            /// Read a whole logical string as a built-in type or a struct with a Reader.
             /// Written markup operands require an explicit interpretation.
-            pub fn read(self: Value, comptime T: type) typed.ReadError!T {
+            pub fn read(self: Value, comptime T: type) typed.Result(T, false) {
                 return typed.read(self, T);
             }
-            pub fn readWith(self: Value, comptime T: type, options: r.Options) typed.Error!T {
+            pub fn readWith(self: Value, comptime T: type, options: r.Options) typed.Result(T, true) {
                 return typed.readWith(self, T, options);
+            }
+            /// Explicitly choose the grammar, even for a built-in destination.
+            pub fn readAs(self: Value, comptime R: type) typed.ResultAs(R, false) {
+                return typed.readAs(self, R, false, .{});
+            }
+            pub fn readAsWith(self: Value, comptime R: type, options: r.Options) typed.ResultAs(R, true) {
+                return typed.readAs(self, R, true, options);
             }
             fn reader(self: Value) encodings.Actual {
                 return @import("names.zig").reader(caps, self.encoding());

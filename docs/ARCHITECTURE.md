@@ -247,6 +247,7 @@ encodings are read.
 | `query_storage.zig` | Caller-owned scratch for edge streaming and attribute listing |
 | `values.zig` | Value views: spelling, kind, parts and joined text |
 | `read.zig` | Direct, bounded and resumable typed reads of a value view |
+| `read_custom.zig` | Compile-time reader contract, scalar delivery, error precedence and bounded finalization |
 | `read_input.zig` | Original source locations and bounded steps over written values and derived ports |
 | `read_scalar.zig` | Typed conversion, error precedence and optional source locations |
 | `read_float.zig` | Decimal conversion to `f32` and `f64` with fixed storage and resumable exact rounding |

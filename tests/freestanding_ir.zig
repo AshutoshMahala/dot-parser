@@ -172,6 +172,33 @@ export fn typed_reads(source: [*]const u8, length: u32, memory: [*]u8, capacity:
         .failure => 0,
     };
 }
+export fn custom_reads(v: *const dot.ir.Lowering(.{}).Graph.ValueView) u32 {
+    const IR = dot.ir.Lowering(.{ .policy = .{ .execution = .{ .metering = true } } });
+    const Length = struct {
+        n: u32,
+        pub const Reader = struct {
+            pub const Value = LengthValue;
+            pub const Error = error{};
+            n: u32 = 0,
+            pub fn feed(self: *@This(), _: dot.logical.Scalar) Error!void {
+                self.n += 1;
+            }
+            pub fn finish(self: *@This()) Error!?Value {
+                return .{ .n = self.n };
+            }
+        };
+        const LengthValue = @This();
+    };
+    const direct = v.read(Length) catch return 0;
+    const bounded = v.readAsWith(Length.Reader, .{}) catch return 0;
+    var op = IR.readAsSession(v.*, Length.Reader, .{}) catch return 0;
+    defer op.deinit();
+    while (op.advance(7).outcome == null) {}
+    return switch (op.outcome.?) {
+        .success => |result| if (result.n == direct.n and result.n == bounded.n) result.n else 0,
+        .failure => 0,
+    };
+}
 export fn float_reads(v: *const dot.ir.Lowering(.{}).Graph.ValueView) u64 {
     const IR = dot.ir.Lowering(.{ .policy = .{ .execution = .{ .metering = true } } });
     const narrow = v.read(f32) catch return 0;

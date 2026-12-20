@@ -397,4 +397,5 @@ test {
     _ = @import("ir/attribute_primitives.zig");
     _ = @import("ir/event_storage.zig");
     _ = @import("ir/event_validation_session.zig");
+    _ = @import("ir/read_custom.zig");
 }

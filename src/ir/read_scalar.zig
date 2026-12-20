@@ -9,6 +9,21 @@ pub const ReadProblem = struct {
     location: ?logical.SourceLocation,
 };
 
+pub inline fn hostLocation(f: logical.Failure) logical.SourceLocation {
+    var loc = f.location;
+    // The host stops at '<' before entering the markup operand.
+    if (f.reason == .unsupported_form) loc.segment_start = loc.span.start;
+    return loc;
+}
+
+pub inline fn hostError(f: logical.Failure) ReadError {
+    return switch (f.reason) {
+        .invalid_encoding => error.InvalidIdentifier,
+        .unsupported_form => error.UnsupportedValueForm,
+        .invalid_syntax, .unresolved_reference => error.InvalidValue,
+    };
+}
+
 fn Integer(comptime T: type) type {
     const info = @typeInfo(T).int;
     if (info.bits == 0 or info.bits > 128)
@@ -146,16 +161,7 @@ pub fn Converter(comptime T: type, comptime located: bool) type {
         pub fn consume(self: *@This(), item: logical.Step, enclosing: ?logical.SourceLocation) ReadError!?T {
             switch (item) {
                 .pending => return null,
-                .failure => |f| {
-                    var loc = f.location;
-                    // The string reader stops at '<' before entering this operand.
-                    if (located and f.reason == .unsupported_form) loc.segment_start = loc.span.start;
-                    return self.fail(switch (f.reason) {
-                        .invalid_encoding => error.InvalidIdentifier,
-                        .unsupported_form => error.UnsupportedValueForm,
-                        .invalid_syntax, .unresolved_reference => error.InvalidValue,
-                    }, loc);
-                },
+                .failure => |f| return self.fail(hostError(f), if (located) hostLocation(f) else null),
                 .scalar => |s| {
                     self.feed(s.codepoint, s.location);
                     return null;

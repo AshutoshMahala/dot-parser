@@ -95,6 +95,7 @@ What `dot.ir.parse` does:
 | Walk the edges at each node | [Walk the edges at a node](#walk-the-edges-at-a-node) |
 | Read attribute values, defaults and ports | [Read effective attributes](#read-effective-attributes) |
 | Read a value as an integer, float, boolean or enum | [Typed value reads](#typed-value-reads) |
+| Read a value using your own grammar | [Custom value readers](#custom-value-readers) |
 | Walk a label tree that DOT already checked | [Reuse markup results](#reuse-markup-results) |
 | Follow an edge port into a table or cell | [Resolve label ports](#resolve-label-ports) |
 | Keep only topology, add indexes, read UTF-16/32 | [Choose what the graph keeps](#choose-what-the-graph-keeps) |
@@ -901,6 +902,7 @@ or parses its markup.
 | `toString(allocator)` | The joined text as owned bytes; you free them |
 | `kindWith`, `partsWith`, `writeLogicalWith`, `toStringWith` | The same with [limits and cancellation](#passing-limits-and-cancellation) |
 | `try value.read(T)` / `try value.readWith(T, options)` | A [typed value](#typed-value-reads) without allocating a joined string |
+| `try value.readAs(R)` / `try value.readAsWith(R, options)` | A value of type `R.Value` using a [custom reader](#custom-value-readers) |
 
 **Operands.** Each operand has `kind()` (`.string` or `.markup`), `raw()`,
 `span()`, `innerSpan()`, `encoding()`, `form()` (bare, numeral, quoted or html),
@@ -956,7 +958,8 @@ the answer uncertain. Conversion never changes graph validity or diagnostics.
 | `bool` | Exactly `true` or `false` |
 | Nonempty exhaustive enum | Exact UTF-8 tag names. For `enum { box, @"in progress" }`, `"in progress"` matches `.@"in progress"`. Case and Unicode spelling matter. |
 
-Other types and empty or malformed enum names are compile errors. The reader
+A struct can supply a [custom reader](#custom-value-readers). Other types
+and empty or malformed enum names are compile errors. Each built-in reader
 uses the whole logical DOT string, including quote escapes and continuations.
 It never trims spaces, guesses units, folds case or applies renderer rules.
 For example, `"42px"` fails as an integer. A written markup operand requires
@@ -1044,6 +1047,73 @@ processes up to four groups of nine digits. A session can pause or be
 cancelled during rounding. Keep advancing until the session has an outcome,
 even if it has already consumed all input. The rounding state lives inside
 the session and stays the same size for long values.
+
+### Custom value readers
+
+The [percentage example](../examples/custom_reader.zig) reads `progress="5" + "0%"`
+as a `Percent` with `amount = 50`. It also reads inherited defaults. The
+reader sees the three characters `5`, `0`, `%` with their original source
+locations. It never needs a joined string.
+
+If you own the destination struct, declare `pub const Reader = PercentReader;`
+on it. For a third-party type or an alternate grammar, choose the reader at
+the call site. Both forms select the same code and session type at compile time.
+
+| Operation | Reader declared on the struct | Reader chosen by the caller |
+| --- | --- | --- |
+| Direct | `try value.read(Percent)` | `try value.readAs(PercentReader)` |
+| Bounded | `try value.readWith(Percent, opts)` | `try value.readAsWith(PercentReader, opts)` |
+| Start a session | `try IR.readSession(value, Percent, opts)` | `try IR.readAsSession(value, PercentReader, opts)` |
+| Session type | `IR.ReadSession(Percent)` | `IR.ReadAsSession(PercentReader)` |
+
+`read(T)` uses the built-in grammar for supported scalar types, even if an
+enum declares a `Reader`. For a struct, its reader must produce exactly `T`.
+`readAs(R)` always selects `R`, even for a scalar result. Neither call tries
+another grammar on failure. On a partial graph a successful conversion of
+a provisional candidate leaves its lookup status `.unknown`.
+
+**Reader contract.** Use a struct with defaults for every field. The host
+creates a fresh `R{}` per read. Declare these members public.
+
+| Member | Contract |
+| --- | --- |
+| `const Value` | Self-contained result returned by value |
+| `const Error` | Finite error set, possibly `error{}` |
+| `fn feed(*R, dot.logical.Scalar) Error!void` | Accept one decoded scalar or reject it. Use `item.codepoint` and `item.location`. |
+| `fn finish(*R) Error!?Value` | Return the result, an error or `null` to request another step. |
+| `const max_finish_steps: u32` | Optional positive maximum including the first call. Defaults to 1. |
+
+Keep each callback's work bounded independently of input length. Avoid
+allocation, re-entry, I/O and external side effects. Calls run synchronously
+and cannot be interrupted. Keep all state inline and return a copyable result
+that outlives the graph and reader and needs no cleanup. The host checks
+signatures and the finish bound. Reader authors are responsible for callback
+cost and result lifetimes. Only calls selecting this reader carry its state.
+
+**Work and cancellation.** The [input credits](#typed-value-reads) are the
+same as for built-ins. A scalar step includes its `feed` call. A pending
+decoder step runs no callback. End of input pays for the first `finish`,
+and every further call costs one credit. Returning `null` on the last
+permitted call fails immediately with `InvalidReader`, even in a direct
+read. Bounded calls and sessions keep checking work and cancellation during
+these extra steps and while scanning the rest of a rejected value.
+
+**Failures.** Empty values and written markup follow the [host rules](#typed-value-reads).
+The first `feed` error stops callbacks. The host still scans the rest of
+the expression because a malformed encoding or markup operand takes priority.
+For example, a bad digit followed by `+ <x>` gives `UnsupportedValueForm`.
+On a session, `problem()` points at the rejected scalar for a `feed` error
+or the whole expression for a `finish` error. A host error has its own
+location. `InvalidReader`, `WorkLimit` and `Cancelled` have no conversion
+problem. There is no partial result.
+
+Direct custom reads can return `dot.ir.ReadError || R.Error || error{InvalidReader}`.
+Bounded calls and session outcomes add `WorkLimit` and `Cancelled`.
+`Session.Problem.reason` contains only `dot.ir.ReadError || R.Error`.
+The following names are reserved in `R.Error` to keep host failures distinct.
+
+* `Cancelled`, `WorkLimit`, `InvalidReader`, `InvalidCancellationInterval`, `MeteringDisabled`
+* `ImplicitEmpty`, `EmptyValue`, `InvalidIdentifier`, `UnsupportedValueForm`
 
 ### Reuse markup results
 
@@ -2435,8 +2505,9 @@ This is [resumable_attributes.zig](../examples/resumable_attributes.zig).
 | `IR.AttributesSession` | `AttributeView` in `progress.attribute` | The same plus `attribute`, `attributes_emitted` |
 | `IR.PartialAttributesSession` | `Knowledge(AttributeView)` in `progress.attribute` | The same as `AttributesSession` |
 | `IR.ReadSession(T)` | `T` in `outcome.success` for [typed reads](#typed-value-reads) on either graph | `work_used`, `total_work`, `outcome` |
+| `IR.ReadAsSession(R)` | `R.Value` in `outcome.success` for a [custom reader](#custom-value-readers) | `work_used`, `total_work`, `outcome` |
 
-`IR.readSession` takes a value after lookup. The same session type handles
+`IR.readSession` and `IR.readAsSession` take a value after lookup. The same session type handles
 confirmed values and provisional candidates, since the caller has already
 handled `Knowledge`. The following rules apply to lookup and listing.
 
@@ -2494,7 +2565,7 @@ pending UTF-8 byte, one table, map, membership or coverage probe, one
 contribution or attribute visit, setting up one winner, or one small phase step.
 
 [Typed value reads](#typed-value-reads) count one logical reader step or
-one bounded step of exact float rounding per credit. An enum step compares
+one bounded step of exact float rounding or [custom finalization](#custom-value-readers) per credit. An enum step compares
 at most four UTF-8 bytes against the
 compile-time tag set. Each byte costs up to seven direct comparisons or
 two binary searches within the remaining candidates.
@@ -2555,8 +2626,8 @@ graph sizes. There is no "zero means unlimited".
 - A limit or cancellation is always an error, **never** `false`, absence, or a
   shorter graph presented as complete. A failed one-shot call frees what it
   allocated; an iterator still needs `deinit()`.
-- `readWith` and `IR.readSession` use the same [reader credits](#typed-value-reads).
-  A `readWith` hook is checked before each step. A session follows its profile's
+- Bounded reads and read sessions use the same [reader credits](#typed-value-reads).
+  A `readWith` or `readAsWith` hook is checked before each step. A session follows its profile's
   cancellation interval.
 - Direct graph queries and pull iterators use coarser work units (table probes,
   comparisons, traversal steps) than sessions. Name operations are charged by
@@ -2569,7 +2640,8 @@ graph sizes. There is no "zero means unlimited".
 ### Errors
 
 Core graph operations use `dot.ir.Error`. [Typed reads](#typed-value-reads)
-have a separate `dot.ir.ReadError` set.
+have a separate `dot.ir.ReadError` set. [Custom readers](#custom-value-readers)
+add their own errors only where selected.
 
 | Error | Meaning |
 | --- | --- |
@@ -2682,6 +2754,7 @@ Measured numbers are in [Performance](PERFORMANCE.md).
 | `hasEdgeSession`, `containsSession`, `HasEdgeSession`, `PartialHasEdgeSession`, `ContainsSession`, `PartialContainsSession` | Queries in small steps |
 | `attributeSession`, `attributesSession`, `attributesSessionIn`, `AttributeSession`, `PartialAttributeSession`, `AttributesSession`, `PartialAttributesSession`, `FixedAttributesSession`, `FixedPartialAttributesSession` | Attribute access in small steps |
 | `readSession(value, T, options)`, `ReadSession(T)` | Read a single effective value in small steps |
+| `readAsSession(value, R, options)`, `ReadAsSession(R)` | Read a single value with a caller-selected reader |
 | `validatePolicy(policy)` | Check a runtime override (runtime-policy profiles only) |
 
 ### `Graph`
@@ -2711,7 +2784,7 @@ Views on a `Graph`:
 | Adjacency node view | The node view's calls plus `edges(.{ .direction })` and `edgeCount(.{ .direction })`; `mentions()` on partial results |
 | Adjacency entry | `neighbor()`, `edge()`, `directions()` |
 | Attribute view | `key()`, `value()`, `{f}`, `.resolved` |
-| Value view | [Spelling, operands and joined text](#values-spelling-operands-and-joined-text), `read(T)`, `readWith(T, options)` |
+| Value view | [Spelling, operands and joined text](#values-spelling-operands-and-joined-text), `read(T)`, `readWith(T, options)`, `readAs(R)`, `readAsWith(R, options)` |
 
 `PartialGraph` calls are in the [partial API](#partial-api) table.
 
@@ -2751,7 +2824,7 @@ Benchmarks (add `-Doptimize=fast`; most also run with `safe` or `small`):
 | `bench-ir-edge-sessions` | Direct and step-by-step edge streaming |
 | `bench-ir-query-sessions` | Direct and step-by-step `hasEdge` and `contains` |
 | `bench-ir-attribute-sessions` | Direct and step-by-step attribute access |
-| `bench-ir-reads`, `bench-ir-enum` | Typed reads, allocation costs and enum matching strategies |
+| `bench-ir-reads`, `bench-ir-custom-reads`, `bench-ir-enum` | Built-in and custom reads, allocation costs and enum matching strategies |
 | `bench-ir-label-ports` | Retained labels with ports off and on, lookup cost, work and session size |
 | `bench-ir-query-indexes` | Index build cost, memory and repeated queries |
 | `bench-ir-partial` | Partial lowering and queries; `-- --attributes-only` for node and scope iteration |

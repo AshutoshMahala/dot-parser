@@ -137,6 +137,15 @@ pub fn build(b: *std.Build) void {
         .{ .name = "ir_attribute_limit", .message = "unknown IR option field: max_wrok" },
         .{ .name = "ir_attribute_view", .message = "attribute sessions require a compatible IR component view" },
         .{ .name = "ir_read_type", .message = "typed IR floating-point reads require f32 or f64" },
+        .{ .name = "ir_reader_missing", .message = "typed IR struct reads require pub const Reader = ... or an explicit readAs reader" },
+        .{ .name = "ir_reader_mismatch", .message = "typed IR reader Value must match the destination struct" },
+        .{ .name = "ir_reader_defaults", .message = "IR reader fields must have defaults" },
+        .{ .name = "ir_reader_anyerror", .message = "IR reader Error must be a finite error set" },
+        .{ .name = "ir_reader_reserved", .message = "reserved IR reader error: Cancelled" },
+        .{ .name = "ir_reader_feed", .message = "IR reader requires pub fn feed(*R, dot.logical.Scalar) Error!void" },
+        .{ .name = "ir_reader_finish", .message = "IR reader requires pub fn finish(*R) Error!?Value" },
+        .{ .name = "ir_reader_bound", .message = "IR reader max_finish_steps must be a positive u32" },
+        .{ .name = "ir_reader_topology", .message = "IR attributes are disabled; enable .capabilities.attributes for attribute access and effective ports" },
         .{ .name = "ir_read_width", .message = "typed IR integer reads require 1 to 128 bits" },
         .{ .name = "ir_read_enum", .message = "typed IR reads require a nonempty exhaustive enum" },
         .{ .name = "ir_read_view", .message = "readSession requires a compatible IR value view" },
@@ -502,6 +511,7 @@ pub fn build(b: *std.Build) void {
         "build_graph",
         "graph_attributes",
         "graph_values",
+        "custom_reader",
         "graph_markup",
         "graph_label_ports",
         "materialized_attributes",
@@ -519,6 +529,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "build_graph", .stderr = @embedFile("tests/fixtures/build_graph.txt") },
         .{ .name = "graph_attributes", .stderr = @embedFile("tests/fixtures/graph_attributes.txt") },
         .{ .name = "graph_values", .stderr = @embedFile("tests/fixtures/graph_values.txt") },
+        .{ .name = "custom_reader", .stderr = "a: 75%\nb: 50%\n" },
         .{ .name = "graph_label_ports", .stderr = "<TD PORT=\"Output\">Send</TD>\n" },
         .{ .name = "graph_markup", .stderr = "a: <i>shared</i>\nb: <i>shared</i>\n" },
         .{ .name = "materialized_attributes", .stderr = @embedFile("tests/fixtures/materialized_attributes.txt") },
@@ -812,6 +823,14 @@ pub fn build(b: *std.Build) void {
     }) });
     b.step("bench-ir-reads", "Compare typed value reads, sessions and owned conversion (CSV)").dependOn(&b.addRunArtifact(ir_reads).step);
     check_benches.dependOn(&ir_reads.step);
+    const ir_custom_reads = b.addExecutable(.{ .name = "ir_custom_reads", .root_module = b.createModule(.{
+        .root_source_file = b.path("bench/ir_custom_reads.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "dot_parser", .module = mod }},
+    }) });
+    b.step("bench-ir-custom-reads", "Compare custom value reads, sessions and a logical scalar loop (CSV)").dependOn(&b.addRunArtifact(ir_custom_reads).step);
+    check_benches.dependOn(&ir_custom_reads.step);
     const ir_values_bench = b.addExecutable(.{ .name = "ir_values_bench", .root_module = b.createModule(.{
         .root_source_file = b.path("bench/ir_values.zig"),
         .target = target,

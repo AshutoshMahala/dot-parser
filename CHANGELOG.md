@@ -16,6 +16,10 @@ statements after an error, too.
 
 ### Added
 
+- **[Custom IR value readers](docs/IR.md#custom-value-readers).** Declare a
+  reader on your struct for `value.read(T)` or select one with `value.readAs(R)`.
+  Both support bounded calls, resumable sessions and application errors
+  with original source locations. See the [percentage example](examples/custom_reader.zig).
 - **[Typed IR values](docs/IR.md#typed-value-reads).** Read an effective
   attribute as an integer, `f32`, `f64`, boolean or enum with `try value.read(T)`. Use
   `readWith` for limits and cancellation or `IR.readSession` to pause and
