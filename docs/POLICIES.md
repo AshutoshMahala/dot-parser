@@ -216,11 +216,12 @@ or `null` if there is none. `dot.attribute_catalog.entries` lists all 177
 entries of the [Graphviz attribute table](https://graphviz.org/doc/info/attrs.html),
 as copied on 2026-10-17. Each entry has `name`, `targets` (graph, node, edge,
 cluster, subgraph), `type_name`, `default_value` and `minimum`. The last three
-are descriptive text from that table; the library never applies them.
+are descriptive text from that table. The name check uses none of them.
 
 The catalog only checks names. It does **not** check values, apply defaults,
 check that an attribute is used on the right kind of object, or suggest
-spellings.
+spellings. The separate [numeric IR calls](IR.md#numeric-graphviz-attributes)
+check the target and minimum of one effective attribute when requested.
 
 ### Graph kinds and edge operators
 

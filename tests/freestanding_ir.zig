@@ -624,3 +624,14 @@ export fn fixed_event_ir(source: [*]const u8, length: u32, stepped: bool, partia
     const result = E.parseIn(source[0..length], memory, .{});
     return if (result.graph) |graph| @intCast(graph.nodes.len) else 0;
 }
+
+export fn graphviz_width(node: *const dot.ir.Lowering(.{}).Graph.NodeView, stepped: bool) f64 {
+    if (!stepped) return (dot.ir.graphviz.readWith(node.*, .width, .{}) catch return -1) orelse 0;
+    const IR = dot.ir.Lowering(.{ .policy = .{ .execution = .{ .metering = true } } });
+    var op = IR.graphvizReadSession(node.*, .width, .{}) catch return -1;
+    defer op.deinit();
+    while (true) switch (op.advance(7).outcome orelse continue) {
+        .success => |width| return width orelse 0,
+        .failure => return -1,
+    };
+}

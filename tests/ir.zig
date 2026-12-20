@@ -22,6 +22,7 @@ test {
     _ = @import("ir_reads.zig");
     _ = @import("ir_read_float.zig");
     _ = @import("ir_custom_readers.zig");
+    _ = @import("ir_graphviz.zig");
     _ = @import("ir_markup.zig");
     _ = @import("ir_label_ports.zig");
     _ = @import("ir_materialized_attributes.zig");

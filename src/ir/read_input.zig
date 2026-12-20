@@ -1,5 +1,6 @@
 //! One bounded host transition per credit, using the original physical ranges.
 //! No pointer into the value view or the session itself survives construction.
+const std = @import("std");
 const support = @import("parser_support");
 const enc = support.encoding;
 const logical = support.logical;
@@ -208,6 +209,27 @@ pub fn Cursor(comptime graph_caps: enc.Capabilities) type {
                     return true;
                 },
                 else => return false,
+            }
+        }
+
+        /// A grant may end in comment text between operands. Within a byte
+        /// comment each ordinary byte is one pending host step, including
+        /// non-ASCII bytes. Leave the delimiter and all state changes to step().
+        pub fn commentRun(self: *Self, available: u32) u32 {
+            switch (self.input) {
+                inline .ascii, .utf8 => |*reader| {
+                    if (@TypeOf(reader.*) == void) return 0;
+                    const rest = reader.fragment().bytes[reader.position()..];
+                    const bytes = rest[0..@min(available, rest.len)];
+                    const count: u32 = @intCast(switch (reader.state) {
+                        .block_comment => std.mem.findScalar(u8, bytes, '*') orelse bytes.len,
+                        .line_comment => std.mem.findAny(u8, bytes, "\r\n") orelse bytes.len,
+                        else => return 0,
+                    });
+                    reader.contents.offset += count;
+                    return count;
+                },
+                else => return 0,
             }
         }
 

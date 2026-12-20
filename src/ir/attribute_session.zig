@@ -239,6 +239,39 @@ fn WithStorage(comptime Graph: type, comptime caps: encoding.Capabilities, compt
             else
                 attrs.resolvedConnection(self.borrowed(), selection.attribute, selection.connection));
         }
+        inline fn beginConnection(self: *Self) r.Error!void {
+            const graph = self.borrowed();
+            const end = if (graph.strict) graph.connections.len else @as(usize, @backingInt(self.target.edge.first_connection)) + 1;
+            if (Data.indexes.connections) if (self.first.candidates) |*cursor| {
+                self.connection = cursor.next() orelse @intCast(end);
+            };
+            if (self.connection == end) {
+                if (self.firstConnection() != @backingInt(self.target.edge.first_connection)) return error.InvalidHandle;
+                self.phase = if (all) .catalog else .select;
+            } else {
+                self.covers = .{ .edge = self.target.edge };
+                self.phase = .covers;
+            }
+        }
+        inline fn confirmConnection(self: *Self) r.Error!void {
+            if (self.firstConnection() == null) {
+                if (Data.indexes.connections) self.first.value = self.connection else self.first = self.connection;
+                if (self.firstConnection() != @backingInt(self.target.edge.first_connection)) return error.InvalidHandle;
+            }
+        }
+        inline fn readAssignment(self: *Self, start: u32) void {
+            if (self.key_id == none or self.attribute_index == start) {
+                self.connection += 1;
+                self.phase = .connection;
+                return;
+            }
+            self.attribute_index -= 1;
+            if (self.borrowed().attribute_data.meta[self.attribute_index].key == self.key_id) {
+                self.selected = .{ .attribute = self.attribute_index, .connection = @fromBackingInt(self.connection) };
+                self.connection += 1;
+                self.phase = .connection;
+            }
+        }
         fn step(self: *Self) r.Error!void {
             const graph = self.borrowed();
             const store = &graph.attribute_data;
@@ -261,25 +294,10 @@ fn WithStorage(comptime Graph: type, comptime caps: encoding.Capabilities, compt
                 .port_keys => if (all) {
                     if (try self.finder.step(graph)) self.completeKey();
                 } else unreachable,
-                .connection => {
-                    const end = if (graph.strict) graph.connections.len else @as(usize, @backingInt(self.target.edge.first_connection)) + 1;
-                    if (Data.indexes.connections) if (self.first.candidates) |*cursor| {
-                        self.connection = cursor.next() orelse @intCast(end);
-                    };
-                    if (self.connection == end) {
-                        if (self.firstConnection() != @backingInt(self.target.edge.first_connection)) return error.InvalidHandle;
-                        self.phase = if (all) .catalog else .select;
-                    } else {
-                        self.covers = .{ .edge = self.target.edge };
-                        self.phase = .covers;
-                    }
-                },
+                .connection => try self.beginConnection(),
                 .covers => if (self.covers.step(graph, graph.connections[self.connection])) |found| {
                     if (found.forward or found.backward) {
-                        if (self.firstConnection() == null) {
-                            if (Data.indexes.connections) self.first.value = self.connection else self.first = self.connection;
-                            if (self.firstConnection() != @backingInt(self.target.edge.first_connection)) return error.InvalidHandle;
-                        }
+                        try self.confirmConnection();
                         self.phase = .suffix;
                     } else {
                         self.connection += 1;
@@ -322,19 +340,7 @@ fn WithStorage(comptime Graph: type, comptime caps: encoding.Capabilities, compt
                             self.hi = @intCast(self.winners.len);
                             self.phase = .winner_update;
                         } else self.attribute_index += 1;
-                    } else {
-                        if (self.key_id == none or self.attribute_index == range.start) {
-                            self.connection += 1;
-                            self.phase = .connection;
-                            return;
-                        }
-                        self.attribute_index -= 1;
-                        if (store.meta[self.attribute_index].key == self.key_id) {
-                            self.selected = .{ .attribute = self.attribute_index, .connection = @fromBackingInt(self.connection) };
-                            self.connection += 1;
-                            self.phase = .connection;
-                        }
-                    }
+                    } else self.readAssignment(range.start);
                 },
                 .winner_count => if (all) {
                     if (self.catalog == store.keys.items.len) self.phase = .winner_alloc else {
@@ -595,4 +601,148 @@ fn WithStorage(comptime Graph: type, comptime caps: encoding.Capabilities, compt
             return self.memory.used;
         }
     };
+}
+
+/// For a static non-port key. The enclosing operation bounds this grant
+/// by its work and polling limits. The regular key reader handles splits.
+pub inline fn consumeEmbedded(query: anytype, comptime key: []const u8, grant: u32) u32 {
+    // Charge start, the single hash chunk and finish before probing. Only
+    // fuse the comparison when it fits before the next poll or pause.
+    if (grant >= 3 and query.phase == .start) {
+        const graph = query.borrowed();
+        const slots = graph.attribute_data.table.slots;
+        if (slots.len != 0) {
+            const kind = query.finder.kind;
+            const hash = staticHash(kind, key);
+            const slot: usize = @intCast(hash & (slots.len - 1));
+            const cost = 3 + probeCost(key);
+            if (grant >= cost) if (plainHit(graph, kind, key, hash, slot)) |id| {
+                query.finder.found = id;
+                query.completeKey();
+                return cost;
+            };
+            query.phase = .query_key;
+            query.finder.phase = .probe;
+            query.finder.hash = hash;
+            query.finder.slot = slot;
+            return 3;
+        }
+    }
+    if (grant > 1 and query.phase == .query_key) {
+        const consumed = query.finder.consume(query.borrowed(), grant);
+        if (consumed.failure) |err| query.outcome = .{ .failure = err } else if (consumed.done) query.completeKey();
+        return consumed.used;
+    }
+    stepEmbedded(query) catch |err| {
+        query.outcome = .{ .failure = err };
+    };
+    return 1;
+}
+
+/// Complete, unpolled single-key lookup for a known, non-port schema key.
+/// Keep the session's accounting even where the compiler removes its state.
+pub inline fn lookupStatic(comptime Graph: type, view: anytype, query: anytype, comptime key: []const u8, work: *r.Work) r.Error!?Graph.ValueView {
+    const V = @TypeOf(view);
+    const graph = query.graph;
+    const id = try staticKey(graph, query.finder.kind, key, work);
+    if (V == Graph.EdgeView) {
+        // An edge still needs the full contribution walk, even on a key miss.
+        query.key_id = id;
+        query.prepare();
+        while (true) {
+            try work.spend(1);
+            try query.beginConnection();
+            if (query.phase == .select) break;
+            const connection = graph.connections[query.connection];
+            const found = while (true) {
+                try work.spend(1);
+                if (query.covers.step(graph, connection)) |match| break match;
+            };
+            if (!found.forward and !found.backward) {
+                query.connection += 1;
+                continue;
+            }
+            try query.confirmConnection();
+            try work.spend(1); // .suffix has no effect on non-port keys
+            query.attribute_index = connection.attributes.start + connection.attributes.len;
+            query.phase = .assignments;
+            while (query.phase == .assignments) {
+                try work.spend(1);
+                query.readAssignment(connection.attributes.start);
+            }
+        }
+    }
+
+    // Select and publish. The session visits the terminal null link on a
+    // map miss, while the direct map helpers charge just the real cells.
+    try work.spend(2);
+    const store = &graph.attribute_data;
+    if (V == Graph.EdgeView) {
+        if (query.selected) |s|
+            return .{ .graph = graph, .selected = .{ .written = graph.attributes[s.attribute].value } };
+    } else if (V == Graph.Materialized.EdgeView) {
+        if (try view.owner.folded.lookup(view.index, id, work)) |cell|
+            return .{ .graph = graph, .selected = .{ .written = graph.attributes[cell.attribute].value } };
+        try work.spend(1);
+    }
+    // A graph without written attributes has no scope or default pools.
+    if (id == none) return null;
+    const root = if (V == Graph.NodeView)
+        graph.nodes[@backingInt(view.id)].attribute_state
+    else if (V == Graph.ScopeView)
+        store.scopes[@backingInt(view.id)].graph
+    else
+        store.connection_defaults[@backingInt(view.edge.first_connection)];
+    if (try store.lookup(root, id, work)) |i|
+        return .{ .graph = graph, .selected = .{ .written = graph.attributes[i].value } };
+    try work.spend(1);
+    return .{ .graph = graph, .selected = .empty };
+}
+
+inline fn staticHash(kind: attrs.Kind, comptime key: []const u8) u64 {
+    comptime std.debug.assert(key.len > 0 and key.len <= 64 and !std.mem.eql(u8, key, "tailport") and !std.mem.eql(u8, key, "headport"));
+    return (comptime std.hash.Wyhash.hash(0, key)) ^ @as(u64, @backingInt(kind));
+}
+
+fn probeCost(comptime key: []const u8) comptime_int {
+    return 1 + key.len + 1; // slot, one unit per ASCII byte, end of name
+}
+
+inline fn plainHit(graph: anytype, kind: attrs.Kind, comptime key: []const u8, hash: u64, slot: usize) ?u32 {
+    const actual = graph.source_info.encoding;
+    if (actual != .ascii and actual != .utf8) return null;
+    const store = &graph.attribute_data;
+    const id = store.table.slots[slot];
+    if (id == none) return null;
+    const entry = store.keys.items[id];
+    if (entry.kind != kind or entry.hash != hash or !std.mem.eql(u8, graph.text(entry.name), key)) return null;
+    return id;
+}
+
+inline fn staticKey(graph: anytype, kind: attrs.Kind, comptime key: []const u8, work: *r.Work) r.Error!u32 {
+    const slots = graph.attribute_data.table.slots;
+    try work.spend(2); // start, then one hash chunk (or empty table)
+    if (slots.len == 0) return none;
+    try work.spend(1); // finish hash
+    const hash = staticHash(kind, key);
+    const slot: usize = @intCast(hash & (slots.len - 1));
+    // A single funded probe, exact ASCII spelling and the name-end step.
+    // For other spellings, collisions and shorter grants resume at probe.
+    const hit = probeCost(key);
+    if (work.remaining >= hit) if (plainHit(graph, kind, key, hash, slot)) |id| {
+        work.remaining -= hit;
+        return id;
+    };
+    return probeKey(graph, kind, key, hash, slot, work);
+}
+
+noinline fn probeKey(graph: anytype, kind: attrs.Kind, key: []const u8, hash: u64, slot: usize, work: *r.Work) r.Error!u32 {
+    var finder: p.Key(@TypeOf(graph.*).source_capabilities) = .{ .kind = kind, .bytes = key, .hash = hash, .slot = slot, .phase = .probe };
+    while (work.remaining != 0) {
+        const result = finder.consume(graph, @intCast(@min(work.remaining, std.math.maxInt(u32))));
+        work.remaining -= result.used;
+        if (result.failure) |err| return err;
+        if (result.done) return finder.found orelse none;
+    }
+    return error.WorkLimit;
 }

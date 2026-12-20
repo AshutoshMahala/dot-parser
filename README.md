@@ -298,6 +298,7 @@ These use the optional [semantic graph](docs/IR.md) (`dot.ir`).
 | [graph_attributes](examples/graph_attributes.zig) | read effective attributes after defaults and later updates | [Effective attributes](docs/IR.md#read-effective-attributes) |
 | [graph_values](examples/graph_values.zig) | keep a value's spelling, print its joined value, or visit each part | [Values](docs/IR.md#values-spelling-operands-and-joined-text) |
 | [custom_reader](examples/custom_reader.zig) | read a percentage from an inherited or concatenated attribute | [Custom readers](docs/IR.md#custom-value-readers) |
+| [graphviz_numeric](examples/graphviz_numeric.zig) | read effective node widths and handle invalid values | [Numeric Graphviz attributes](docs/IR.md#numeric-graphviz-attributes) |
 | [materialized_attributes](examples/materialized_attributes.zig) | build all edges once, then read their attributes directly | [Materialize](docs/IR.md#read-edge-attributes-in-bulk) |
 | [graph_adjacency](examples/graph_adjacency.zig) | walk the edges at each node | [Adjacency](docs/IR.md#walk-the-edges-at-a-node) |
 | [partial_graph](examples/partial_graph.zig) | get graph facts from an unfinished file, marked known or unknown | [Partial graphs](docs/IR.md#partial-graphs-for-editors) |

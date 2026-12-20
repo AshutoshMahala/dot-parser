@@ -96,6 +96,7 @@ What `dot.ir.parse` does:
 | Read attribute values, defaults and ports | [Read effective attributes](#read-effective-attributes) |
 | Read a value as an integer, float, boolean or enum | [Typed value reads](#typed-value-reads) |
 | Read a value using your own grammar | [Custom value readers](#custom-value-readers) |
+| Look up a numeric Graphviz attribute and check its minimum | [Numeric Graphviz attributes](#numeric-graphviz-attributes) |
 | Walk a label tree that DOT already checked | [Reuse markup results](#reuse-markup-results) |
 | Follow an edge port into a table or cell | [Resolve label ports](#resolve-label-ports) |
 | Keep only topology, add indexes, read UTF-16/32 | [Choose what the graph keeps](#choose-what-the-graph-keeps) |
@@ -1114,6 +1115,102 @@ The following names are reserved in `R.Error` to keep host failures distinct.
 
 * `Cancelled`, `WorkLimit`, `InvalidReader`, `InvalidCancellationInterval`, `MeteringDisabled`
 * `ImplicitEmpty`, `EmptyValue`, `InvalidIdentifier`, `UnsupportedValueForm`
+
+### Numeric Graphviz attributes
+
+Use `dot.ir.graphviz` to read one requested quantity before layout. For a
+complete node view, `width` is an optional number of inches.
+
+```zig
+const gv = dot.ir.graphviz;
+const width: ?f64 = try gv.read(node, .width);
+if (width) |n| std.debug.print("{d} inches\n", .{n});
+```
+
+The [runnable example](../examples/graphviz_numeric.zig) shows inherited
+and split widths, a number below the minimum and a value with a suffix.
+The lookup uses the [effective attribute](#read-effective-attributes).
+For `a[width=-2]` followed by `a[width=3]`, the result is 3. A missing
+attribute gives `null`. The call never supplies a renderer default, clamps a
+value, changes validity or emits diagnostics. The [DOT catalog check](POLICIES.md#optional-graphviz-attribute-catalog)
+is independent.
+
+| Compile-time key | Supported views | Unit | Inclusive minimum |
+| --- | --- | --- | ---: |
+| [`.width`](https://graphviz.org/docs/attrs/width/) | Node | Inches | 0.01 |
+| [`.height`](https://graphviz.org/docs/attrs/height/) | Node | Inches | 0.02 |
+| [`.fontsize`](https://graphviz.org/docs/attrs/fontsize/) | Root scope, node, edge | Points | 1 |
+| [`.penwidth`](https://graphviz.org/docs/attrs/penwidth/) | Node, edge | Points | 0 |
+| [`.arrowsize`](https://graphviz.org/docs/attrs/arrowsize/) | Edge | Scale factor | 0 |
+
+The key has type `gv.Attribute`. Each `gv.Value(key)` is currently `f64`.
+Names are case-sensitive. A split `"wi" + "dth"` matches `width`.
+Pass a view with attributes, including a streamed, materialized or
+adjacency view. Keys outside the table, incompatible targets and
+topology-only profiles give compile errors. Root and nested scopes share
+one type. Use `try gv.read(try graph.scopeView(.root), .fontsize)` for
+the graph. A nested scope gives `error.UnsupportedScope` even when the key
+is absent. These calls do not classify clusters.
+
+**Complete graphs.** The return type is `gv.Error!?gv.Value(key)`.
+`gv.QueryError` includes `dot.ir.Error` and `UnsupportedScope`.
+`gv.Reason` includes the [typed read errors](#typed-value-reads) and
+`BelowMinimum`. `gv.Error` combines both sets.
+
+The entire logical string must satisfy the existing `f64` grammar. An
+implicit empty gives `ImplicitEmpty`, written `""` gives `EmptyValue` and
+a markup operand gives `UnsupportedValueForm`. A renderer may accept
+spellings such as `"30pt"` that give `InvalidValue` here. The comparison
+uses the rounded finite number. A width of zero gives `BelowMinimum`,
+while a pen width of `"-0"` retains its sign. A generic `value.read(f64)`
+continues to accept zero for either key.
+
+**Partial graphs.** The same call returns
+`gv.QueryError!dot.ir.Knowledge(?gv.Reading(key))`. A present reading
+is a `.value` or a `.problem`. The original lookup determines certainty,
+even when the value fails conversion.
+
+| Lookup | Missing | Valid | Invalid |
+| --- | --- | --- | --- |
+| `.known` | `null` | `.value` | `.problem` |
+| `.unknown` | `.retained = null` | Retained `.value` | Retained `.problem` |
+
+For `digraph { a[width=0] broken -> ; b[width=2] }`, node `a` retains
+`BelowMinimum` at `0` and the separate `.uncertainty` for the gap.
+Node `b` has a known width of 2. Cancellation, exhausted work and lookup
+errors always return errors, even if there is a candidate.
+
+**Limits and sessions.** `gv.read` uses the graph's limits. Supply
+`dot.ir.Options` to `gv.readWith` to replace limits or poll a hook before
+each step. To pause, use the same IR execution policy as other sessions.
+
+```zig
+const IR = dot.ir.Lowering(.{ .policy = .{ .execution = .{ .metering = true } } });
+var job = try IR.graphvizReadSession(node, .width, .{ .limits = .{ .max_work = 4096 } });
+defer job.deinit();
+const first = job.advance(64);
+// Keep the job to resume later, or finish it now.
+const done = if (first.outcome == null) job.run() else first;
+switch (done.outcome.?) {
+    .success => |width| if (width) |n| std.debug.print("{d} inches\n", .{n}),
+    .failure => |err| return err,
+}
+```
+
+On a complete session, `job.problem()` returns a `gv.Problem` only for a
+conversion or minimum failure. Its `reason` and optional `location` refer
+to the winning spelling in original source bytes. `BelowMinimum` covers
+the whole expression, including an inherited default. An implicit empty
+has no location. Partial sessions carry the problem in the reading.
+
+Work is the sum of one attribute session and, only if present, one `f64`
+session. The final conversion step includes the comparison. Lookup and
+conversion share the work limit and cancellation interval. Compact strict
+edges can scan history on each call. [Folding edge attributes](#read-edge-attributes-in-bulk)
+avoids repeating that scan. No read allocates or expands edges. Keep the
+source, graph, materialized owner and hook context alive and stable through
+the call or `deinit()`. Returned numbers and source coordinates are copied.
+See [costs](PERFORMANCE.md#numeric-graphviz-attributes).
 
 ### Reuse markup results
 
@@ -2506,6 +2603,8 @@ This is [resumable_attributes.zig](../examples/resumable_attributes.zig).
 | `IR.PartialAttributesSession` | `Knowledge(AttributeView)` in `progress.attribute` | The same as `AttributesSession` |
 | `IR.ReadSession(T)` | `T` in `outcome.success` for [typed reads](#typed-value-reads) on either graph | `work_used`, `total_work`, `outcome` |
 | `IR.ReadAsSession(R)` | `R.Value` in `outcome.success` for a [custom reader](#custom-value-readers) | `work_used`, `total_work`, `outcome` |
+| `IR.GraphvizReadSession(key)` | Checked optional number for [numeric Graphviz attributes](#numeric-graphviz-attributes) | `work_used`, `total_work`, `outcome` |
+| `IR.PartialGraphvizReadSession(key)` | `Knowledge(?graphviz.Reading(key))` | The same |
 
 `IR.readSession` and `IR.readAsSession` take a value after lookup. The same session type handles
 confirmed values and provisional candidates, since the caller has already
@@ -2641,7 +2740,9 @@ graph sizes. There is no "zero means unlimited".
 
 Core graph operations use `dot.ir.Error`. [Typed reads](#typed-value-reads)
 have a separate `dot.ir.ReadError` set. [Custom readers](#custom-value-readers)
-add their own errors only where selected.
+add their own errors only where selected. [Numeric Graphviz reads](#numeric-graphviz-attributes)
+use `dot.ir.graphviz.Error` on complete graphs and `dot.ir.graphviz.QueryError`
+on partial graphs.
 
 | Error | Meaning |
 | --- | --- |
@@ -2729,6 +2830,7 @@ Measured numbers are in [Performance](PERFORMANCE.md).
 | `ResolvedAttribute`, `AttributeValue`, `AttributeOrigin`, `PortReference`, `PortAttributeKey` | Attribute details |
 | `ValueKind`, `OperandKind`, `EncodedFragment`, `Compass` | Value and port helpers |
 | `ReadError`, `ReadProblem` | [Typed conversion](#typed-value-reads) reasons and source locations |
+| `graphviz` | [Numeric Graphviz attributes](#numeric-graphviz-attributes), including `read`, `readWith`, `Reading` and `Problem` |
 | `Knowledge`, `Uncertainty`, `CoverageGap` | Partial answers |
 | `GraphCapacities`, `LoweringScratchCapacities`, `EdgeScratchCapacities`, `AttributeScratchCapacities`, `MaterializedCapacities`, `MaterializationScratchCapacities` | Fixed-storage capacities |
 | `StorageShortfall`, `Resource` | Shortfall details |
@@ -2755,6 +2857,7 @@ Measured numbers are in [Performance](PERFORMANCE.md).
 | `attributeSession`, `attributesSession`, `attributesSessionIn`, `AttributeSession`, `PartialAttributeSession`, `AttributesSession`, `PartialAttributesSession`, `FixedAttributesSession`, `FixedPartialAttributesSession` | Attribute access in small steps |
 | `readSession(value, T, options)`, `ReadSession(T)` | Read a single effective value in small steps |
 | `readAsSession(value, R, options)`, `ReadAsSession(R)` | Read a single value with a caller-selected reader |
+| `graphvizReadSession(view, key, options)`, `GraphvizReadSession(key)`, `PartialGraphvizReadSession(key)` | Look up and check one [numeric Graphviz attribute](#numeric-graphviz-attributes) |
 | `validatePolicy(policy)` | Check a runtime override (runtime-policy profiles only) |
 
 ### `Graph`

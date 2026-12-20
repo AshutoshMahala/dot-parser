@@ -1305,6 +1305,97 @@ The same benchmark with a boolean case added ran on both revisions.
 Session sizes and allocation counts matched. Treat the small differences
 as timing variation.
 
+### Numeric Graphviz attributes
+
+Run `zig build bench-ir-graphviz -Doptimize=fast` with Zig 0.17.0.
+Use `safe` or `small` for the other modes. These macOS arm64 measurements
+cover the [five numeric reads](IR.md#numeric-graphviz-attributes) added
+on top of `02aa246`. The [benchmark](../bench/ir_graphviz.zig) excludes
+construction and edge selection. It includes session setup and cleanup.
+The comparison alternated the initial implementation and the optimized
+build for seven runs each. Each run took the median of nine timed rounds
+after two warmups with rotating call order. The table shows the median
+across runs. Only the “Earlier” column uses the initial implementation.
+
+**Cost when selected**, in ns per lookup and conversion. Manual uses
+`attribute`, `value().read(f64)` and a comparison. Only the Graphviz
+calls enforce one limit across both phases. `readWith` sets `max_bytes`
+to zero. There is no hook in these timings.
+
+| Mode and input | Manual | Earlier `read` | `read` | `readWith` | Grant 1 | Grant 4096 | Credits |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fast, width 1.5 | 12.4 | 67.3 | 10.7 | 11.1 | 116.3 | 66.7 | 18 |
+| Fast, height 2 | 11.5 | 65.1 | 9.8 | 9.9 | 112.3 | 61.7 | 16 |
+| Fast, font size 12 | 11.9 | 67.0 | 10.3 | 10.7 | 126.9 | 62.0 | 20 |
+| Fast, pen width 3 | 13.1 | 68.6 | 10.8 | 10.8 | 127.9 | 66.2 | 20 |
+| Fast, split width | 28.3 | 69.8 | 37.6 | 37.1 | 128.2 | 70.1 | 22 |
+| Fast, 4 KiB comment | 954 | 994 | 968 | 968 | 28,010 | 198 | 4,125 |
+| Fast, invalid after 4,096 digits | 234 | 271 | 229 | 228 | 13,283 | 323 | 4,113 |
+| Fast, strict arrow size | 26.9 | 122.8 | 21.8 | 21.6 | 180.6 | 99.4 | 33 |
+| Fast, folded arrow size | 10.0 | 70.9 | 10.1 | 10.1 | 129.7 | 61.2 | 19 |
+| Safe, width 1.5 | 23.4 | 84.3 | 20.3 | 20.1 | 135.6 | 82.2 | 18 |
+| Small, width 1.5 | 30.2 | 115.7 | 32.8 | 33.0 | 178.2 | 140.1 | 18 |
+
+The earlier direct call drove a resumable lookup and float conversion
+through every phase. For a complete graph with no live cancellation hook,
+the direct call now uses a compile-time key hash, checks the actual name
+and passes the remaining work to the bounded `f64` reader. Split values
+still have to cross operand boundaries. Strict edges still inspect their
+contributions. Their cost depends on graph size and the available indexes.
+
+Sessions can batch an exact key match within a grant and polling interval.
+Grant 1 prevents batching. The 4 KiB comment in `"1" /* … */ + ".5"`
+crosses a 4,096-credit grant. This triggers a bounded search for the next
+comment delimiter, which is faster here than the ordinary whole-expression
+loop. Each consumed byte still costs one credit.
+
+All measured queries allocated zero bytes. With metering enabled and
+cancellation off, a complete width session occupies 992 bytes inline and a
+partial one 1,032. Lookup and conversion reuse storage. Separate complete
+attribute and `f64` sessions are 624 and 944 bytes respectively.
+
+| Stripped arm64 object, `__TEXT,__text` bytes | Width only | All five keys |
+| --- | ---: | ---: |
+| Fast | 14,876 | 21,744 |
+| Safe | 125,256 | 130,752 |
+| Small | 13,760 | 18,948 |
+
+These are whole object sections for exported `read` wrappers taking
+borrowed views. They include lookup, conversion and any safety handlers.
+The five-key probe uses four node reads and one edge read. The width-only
+objects contained none of the other four key strings.
+
+The two Graphviz implementations matched on 20,747 session traces covering
+work used on the last call, total credits, poll counts and outcomes. The
+probe varied grants from 1 to 4096 and polling intervals from 1 to 64 on
+complete and partial graphs, including both compact and folded edges.
+
+**Existing callers.** Compared the same consumers against `02aa246` in
+Fast, Safe and Small. Both `__TEXT,__text` and `__TEXT,__const` matched
+byte for byte in all 18 comparisons. The six consumers were parse-only,
+default IR, topology only, attribute sessions, built-in readers and custom
+readers. All 728 built-in session traces matched for credits, polls and
+outcomes with grants 1 and 4096 and cancellation intervals 1, 5 and 64.
+
+The following timings compare `02aa246` with the initial implementation.
+The optimized build matched the same 18 pairs of code and constant sections.
+
+| Mode | Default IR before / after (ms) | Built-in time change | Custom time change |
+| --- | ---: | ---: | ---: |
+| Fast | 6.487 / 6.494 | +0.29% | −2.14% |
+| Safe | 8.267 / 8.307 | +0.32% | −0.44% |
+| Small | 10.759 / 10.801 | +0.20% | +0.31% |
+
+The default column uses the [20,000-pair workload](#typed-value-reads)
+and eight interleaved process runs per build, taking the median of the
+summed phase medians. Retained and peak IR bytes stayed at 5,857,584 and
+5,974,744, respectively. Topology alone stayed at 3,149,060 and 3,266,220.
+The reader columns use the geometric mean of paired time ratios over
+52 built-in cases (including booleans) and 20 custom cases, excluding
+manual and owned-string baselines. Each pass took six runs per build,
+reversing the starting order on the second pass. Given identical generated
+code, these small timing differences are consistent with run-to-run noise.
+
 ### Label port lookup
 
 Run `zig build bench-ir-label-ports -Doptimize=fast` for the current

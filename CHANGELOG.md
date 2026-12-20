@@ -16,6 +16,11 @@ statements after an error, too.
 
 ### Added
 
+- **[Numeric Graphviz attributes](docs/IR.md#numeric-graphviz-attributes).**
+  Use `try dot.ir.graphviz.read(node, .width)` to resolve and check one
+  effective value. Also supports `height`, `fontsize`, `penwidth` and
+  `arrowsize`. Bounded calls and sessions share a budget across lookup and
+  conversion. Partial graphs retain provisional values and their problems.
 - **[Custom IR value readers](docs/IR.md#custom-value-readers).** Declare a
   reader on your struct for `value.read(T)` or select one with `value.readAs(R)`.
   Both support bounded calls, resumable sessions and application errors

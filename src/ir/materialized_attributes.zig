@@ -149,7 +149,7 @@ pub fn Builder(comptime with_ports: bool) type {
             }
             self.roots.items[edge] = root;
         }
-        fn lookup(self: *const Self, edge: u32, key: u32, work: anytype) r.Error!?Cell {
+        pub fn lookup(self: *const Self, edge: u32, key: u32, work: anytype) r.Error!?Cell {
             var cursor = if (edge < self.roots.items.len) self.roots.items[edge] else none;
             while (cursor != none) {
                 try work.spend(1);
