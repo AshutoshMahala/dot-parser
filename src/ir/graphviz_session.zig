@@ -1,5 +1,5 @@
 //! One budget covers lookup and conversion. Resumable, partial and polled
-//! reads reuse the embedded lookup's storage for the float reader.
+//! reads reuse the embedded lookup's storage for the selected scalar reader.
 const std = @import("std");
 const support = @import("parser_support");
 const catalog = @import("../dot/attribute_catalog.zig");
@@ -45,12 +45,13 @@ fn checkTarget(comptime Graph: type, comptime View: type, comptime key: gv.Attri
     if (!accepted) @compileError("Graphviz attribute '" ++ @tagName(key) ++ "' is unsupported on this IR target");
 }
 
-fn minimum(comptime key: gv.Attribute) gv.Value(key) {
+inline fn belowMinimum(comptime key: gv.Attribute, value: gv.Value(key)) bool {
     return switch (key) {
-        .width => 0.01,
-        .height => 0.02,
-        .fontsize => 1.0,
-        .penwidth, .arrowsize => 0.0,
+        .width => value < 0.01,
+        .height => value < 0.02,
+        .fontsize => value < 1.0,
+        .penwidth, .arrowsize => value < 0.0,
+        .rankdir, .dir, .outputorder, .clusterrank => false,
     };
 }
 
@@ -63,11 +64,11 @@ pub fn readComplete(view: anytype, comptime key: gv.Attribute, limits: ?r.Limits
     const Lookup = attrs.Bound(Graph, Graph.source_capabilities, false, .{ .runtime_policy = false, .policy = execution.Policy{} });
     var query = try @call(.always_inline, Lookup.init, .{ base, @tagName(key), .{ .limits = limits } });
     if (@TypeOf(base) == Graph.ScopeView and base.id != .root) return error.UnsupportedScope;
-    var work = r.Work{ .remaining = query.max_work, .cancellation = null };
+    var work = attrs.StaticWork{ .remaining = query.max_work };
     const value = try attrs.lookupStatic(Graph, base, &query, @tagName(key), &work) orelse return null;
-    const n = try value.readWith(gv.Value(key), .{ .limits = .{ .max_work = work.remaining } });
-    if (n < minimum(key)) return error.BelowMinimum;
-    return n;
+    const result = try value.readWith(gv.Value(key), .{ .limits = .{ .max_work = work.remaining } });
+    if (belowMinimum(key, result)) return error.BelowMinimum;
+    return result;
 }
 
 pub fn Bound(comptime Graph: type, comptime key: gv.Attribute, comptime config: anytype, comptime resumable: bool) type {
@@ -79,7 +80,7 @@ pub fn Bound(comptime Graph: type, comptime key: gv.Attribute, comptime config: 
     const baseline = comptime execution.resolve(.{}, config.policy);
     const has_hook = config.runtime_policy or baseline.cancellation;
     const Polling = support.execution.CancellationPolling(has_hook, if (config.runtime_policy) null else baseline.cancellation_interval);
-    const Number = struct {
+    const Conversion = struct {
         cursor: Cursor(caps),
         converter: scalar.Converter(gv.Value(key), located),
     };
@@ -90,7 +91,7 @@ pub fn Bound(comptime Graph: type, comptime key: gv.Attribute, comptime config: 
         pub const Outcome = union(enum) { success: Answer, failure: if (partial) gv.QueryError else gv.Error };
         pub const Progress = struct { work_used: u32, total_work: u64, outcome: ?Outcome };
 
-        phase: union(enum) { lookup: Lookup, number: Number },
+        phase: union(enum) { lookup: Lookup, conversion: Conversion },
         max_work: u64,
         total_work: u64 = 0,
         cancellation: if (has_hook) ?r.Cancellation else void,
@@ -154,18 +155,21 @@ pub fn Bound(comptime Graph: type, comptime key: gv.Attribute, comptime config: 
                 },
             } else answer;
             if (attribute) |winner| {
-                self.phase = .{ .number = .{ .cursor = .init(winner.value()), .converter = .init() } };
+                self.phase = .{ .conversion = .{ .cursor = .init(winner.value()), .converter = .init() } };
             } else self.publish(null);
             return used;
         }
 
-        fn numberStep(self: *Self, available: u32) u32 {
-            const number = &self.phase.number;
-            const cursor = &number.cursor;
-            const converter = &number.converter;
+        fn conversionStep(self: *Self, available: u32) u32 {
+            const cursor = &self.phase.conversion.cursor;
+            const converter = &self.phase.conversion.converter;
             if (!converter.finishing()) {
-                const n = if (available == 1) @intFromBool(cursor.decimalByte(converter)) else cursor.decimalRun(converter, available);
-                if (n != 0) return n;
+                if (gv.Value(key) == f64) {
+                    const n = if (available == 1) @intFromBool(cursor.decimalByte(converter)) else cursor.decimalRun(converter, available);
+                    if (n != 0) return n;
+                } else if (available >= support.logical.ascii_width and cursor.batch(converter)) {
+                    return support.logical.ascii_width;
+                }
                 if (available > 1) {
                     const skipped = cursor.commentRun(available);
                     if (skipped != 0) return skipped;
@@ -175,10 +179,10 @@ pub fn Bound(comptime Graph: type, comptime key: gv.Attribute, comptime config: 
                 self.publish(.{ .problem = .{ .reason = err, .location = if (located) converter.location else null } });
                 return 1;
             };
-            if (value) |n| {
-                if (n < minimum(key)) {
+            if (value) |result| {
+                if (belowMinimum(key, result)) {
                     self.publish(.{ .problem = .{ .reason = error.BelowMinimum, .location = if (located) cursor.whole else null } });
-                } else self.publish(.{ .value = n });
+                } else self.publish(.{ .value = result });
             }
             return 1;
         }
@@ -209,7 +213,7 @@ pub fn Bound(comptime Graph: type, comptime key: gv.Attribute, comptime config: 
                 const available = if (polling_enabled) @min(grant - used, polling.allowance()) else grant - used;
                 const n = switch (self.phase) {
                     .lookup => self.lookupStep(available),
-                    .number => self.numberStep(available),
+                    .conversion => self.conversionStep(available),
                 };
                 if (polling_enabled) polling.spend(n);
                 used += n;

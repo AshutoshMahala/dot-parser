@@ -247,8 +247,8 @@ encodings are read.
 | `query_storage.zig` | Caller-owned scratch for edge streaming and attribute listing |
 | `values.zig` | Value views: spelling, kind, parts and joined text |
 | `read.zig` | Direct, bounded and resumable typed reads of a value view |
-| `graphviz.zig` | Opt-in numeric Graphviz reads, keys and complete and partial answer types |
-| `graphviz_session.zig` | Target and minimum checks, one budget for effective lookup and numeric conversion |
+| `graphviz.zig` | Opt-in Graphviz reads, numeric and enum keys, complete and partial answer types |
+| `graphviz_session.zig` | Target and numeric minimum checks, one budget for effective lookup and typed conversion |
 | `read_custom.zig` | Compile-time reader contract, scalar delivery, error precedence and bounded finalization |
 | `read_input.zig` | Original source locations and bounded steps over written values and derived ports |
 | `read_scalar.zig` | Typed conversion, error precedence and optional source locations |

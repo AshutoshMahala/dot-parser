@@ -635,3 +635,14 @@ export fn graphviz_width(node: *const dot.ir.Lowering(.{}).Graph.NodeView, stepp
         .failure => return -1,
     };
 }
+
+export fn graphviz_left_to_right(root: *const dot.ir.Lowering(.{}).Graph.ScopeView, stepped: bool) bool {
+    if (!stepped) return (dot.ir.graphviz.read(root.*, .rankdir) catch return false) == .LR;
+    const IR = dot.ir.Lowering(.{ .policy = .{ .execution = .{ .metering = true } } });
+    var op = IR.graphvizReadSession(root.*, .rankdir, .{}) catch return false;
+    defer op.deinit();
+    while (true) switch (op.advance(7).outcome orelse continue) {
+        .success => |dir| return dir == .LR,
+        .failure => return false,
+    };
+}

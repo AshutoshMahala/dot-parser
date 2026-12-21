@@ -28,6 +28,7 @@ test "Graphviz targets and numeric rules agree with the catalog and generic read
     defer edges.deinit();
     const edge = (try edges.next()).?;
     inline for (comptime std.meta.tags(gv.Attribute)) |key| {
+        if (gv.Value(key) != f64) continue;
         const entry = comptime dot.attribute_catalog.lookup(@tagName(key)).?;
         try t.expectEqualStrings("double", entry.type_name);
         const min = try std.fmt.parseFloat(f64, entry.minimum);
@@ -124,10 +125,10 @@ test "effective scope, strict reversal, compact, folded and adjacency views agre
         \\strict graph {
         \\ fontsize=11
         \\ node [width=2]
-        \\ edge [arrowsize=1]
+        \\ edge [arrowsize=1 dir=forward]
         \\ a -- { b c } [fontsize=10]
-        \\ edge [arrowsize=5]
-        \\ b -- a [fontsize=21]
+        \\ edge [arrowsize=5 dir=none]
+        \\ b -- a [fontsize=21 dir=both]
         \\}
     ;
     inline for (.{ IR, IR.FromEvents(dot.Profile(.{})) }) |Source| {
@@ -155,6 +156,11 @@ test "effective scope, strict reversal, compact, folded and adjacency views agre
 }
 
 fn checkEdge(edge: anytype, comptime partial: bool) !void {
+    const arrows = try gv.read(edge, .dir);
+    try t.expectEqual(.both, if (partial) arrows.known.?.value else arrows.?);
+    var dir = try IR.graphvizReadSession(edge, .dir, .{});
+    defer dir.deinit();
+    try t.expectEqualDeep(arrows, dir.run().outcome.?.success);
     const size = try gv.read(edge, .fontsize);
     try t.expectEqual(21, if (partial) size.known.?.value else size.?);
     const width = try gv.read(edge.from(), .width);
@@ -199,9 +205,9 @@ test "known and provisional absence, value and problem preserve original qualifi
     }
 }
 
-test "native and byte sources locate inherited and overridden minima at the whole expression" {
+test "native and byte sources locate minima at the whole expression and enum errors at the offending unit" {
     const Native = dot.ir.Lowering(.{ .source_encodings = &.{ .ascii, .utf8, .utf16, .utf32 }, .policy = .{ .execution = .{ .metering = true } } });
-    const input = "graph {node[width=\"0\" /* gap */ + \".001\"] a b[width=0] c[width=\"1\" + \"x\"]}";
+    const input = "graph {rankdir=\"R\"+\"L\" outputorder=edgesfirsX node[width=\"0\" /* gap */ + \".001\"] a b[width=0] c[width=\"1\" + \"x\"]}";
     inline for (.{ .ascii, .utf8, .utf16le, .utf16be, .utf32le, .utf32be }) |actual| {
         const E = dot.encoding.Reader(actual);
         var bytes: [input.len * E.width]u8 = @splat(0);
@@ -210,6 +216,15 @@ test "native and byte sources locate inherited and overridden minima at the whol
         const saved = bytes;
         var result = try Native.parse(t.allocator, &bytes, .{ .dot = .{ .encoding = actual } });
         defer result.deinit();
+        const root = try result.ir().?.scopeView(.root);
+        try t.expectEqual(.RL, (try gv.read(root, .rankdir)).?);
+        try checkCredits(Native, root, .rankdir);
+        var order = try Native.graphvizReadSession(root, .outputorder, .{});
+        defer order.deinit();
+        try t.expectEqual(error.InvalidValue, order.run().outcome.?.failure);
+        const bad_unit = order.problem().?.location.?.span;
+        try t.expectEqual(std.mem.indexOfScalar(u8, input, 'X').? * E.width, bad_unit.start);
+        try t.expectEqual(E.width, bad_unit.len);
         var nodes = result.ir().?.nodeIterator();
         for ([_][]const u8{ "\"0\" /* gap */ + \".001\"", "0]" }) |raw| {
             const node = nodes.next().?;
@@ -378,11 +393,11 @@ test "cancellation countdown crosses phase boundaries and can stop pending probl
 
 test "fixed graph needs no scratch, inherits limits and accepts explicit replacement" {
     const Dot = dot.Profile(.{});
-    const G = IR.FixedGraphStorage(.{ .nodes = 1, .scopes = 1, .occurrences = 1, .mentions = 1, .declarations = 1, .attributes = 1, .attribute_keys = 1, .attribute_states = 4 });
+    const G = IR.FixedGraphStorage(.{ .nodes = 1, .scopes = 1, .occurrences = 1, .mentions = 1, .declarations = 2, .attributes = 2, .attribute_keys = 2, .attribute_states = 4 });
     const S = IR.FixedLoweringScratch(G, .{ .nesting = 2, .edge_nesting = 1, .pending_endpoints = 1 });
     var retained: G = .{};
     var scratch: S = .{};
-    var parsed = Dot.parseAndValidate(t.allocator, "graph { a[width=\"2\" + \".5\"] }", dot.diagnostic.discard, .{});
+    var parsed = Dot.parseAndValidate(t.allocator, "graph { rankdir=LR a[width=\"2\" + \".5\"] }", dot.diagnostic.discard, .{});
     defer parsed.deinit(t.allocator);
     const doc = &parsed.document.?;
     var lowered = IR.lowerCompleteIn(doc, .{ .graph = retained.storage(), .scratch = scratch.storage() }, .{ .interpretation = Dot.interpretation(doc, .{}) });
@@ -390,6 +405,9 @@ test "fixed graph needs no scratch, inherits limits and accepts explicit replace
     defer lowered.graph.?.deinit();
     @memset(&scratch.bytes, 0xcd);
     lowered.graph.?.limits.max_work = 0;
+    const root = try lowered.graph.?.scopeView(.root);
+    try t.expectError(error.WorkLimit, gv.read(root, .rankdir));
+    try t.expectEqual(.LR, (try gv.readWith(root, .rankdir, .{ .limits = .{ .max_bytes = 0 } })).?);
     var it = lowered.graph.?.nodeIterator();
     const node = it.next().?;
     try t.expectError(error.WorkLimit, gv.read(node, .width));
@@ -492,16 +510,16 @@ fn checkCredits(comptime Profile: type, view: anytype, comptime key: gv.Attribut
     while (query.advance(1).outcome == null) {}
     var cost = query.total_work;
     if (query.outcome.?.success) |attr| {
-        var number = try Profile.readSession(attr.value(), f64, .{});
-        defer number.deinit();
-        while (number.advance(1).outcome == null) {}
-        cost += number.total_work;
+        var conversion = try Profile.readSession(attr.value(), gv.Value(key), .{});
+        defer conversion.deinit();
+        while (conversion.advance(1).outcome == null) {}
+        cost += conversion.total_work;
     }
     var reference = try Profile.graphvizReadSession(view, key, .{});
     defer reference.deinit();
     while (reference.advance(1).outcome == null) {}
     try t.expectEqual(cost, reference.total_work);
-    const expected: gv.Error!?f64 = switch (reference.outcome.?) {
+    const expected: gv.Error!?gv.Value(key) = switch (reference.outcome.?) {
         .success => |n| n,
         .failure => |err| err,
     };
@@ -565,4 +583,150 @@ test "missing schema keys still validate strict edge identity" {
     const p = job.run();
     try t.expectEqual(error.InvalidHandle, p.outcome.?.failure);
     try t.expectError(error.WorkLimit, gv.readWith(edge, .arrowsize, .{ .limits = .{ .max_work = p.total_work - 1 } }));
+}
+
+test "closed Graphviz enums use the original spellings and only the requested key" {
+    inline for (.{
+        .{ .TB, .forward, .breadthfirst, .local },
+        .{ .BT, .back, .nodesfirst, .global },
+        .{ .LR, .both, .edgesfirst, .none },
+        .{ .RL, .none, .breadthfirst, .local },
+    }) |row| {
+        const source = "digraph { rankdir=" ++ @tagName(row[0]) ++ " outputorder=" ++ @tagName(row[2]) ++
+            " clusterrank=" ++ @tagName(row[3]) ++ " edge[dir=" ++ @tagName(row[1]) ++ "] a -> b }";
+        var result = try IR.parse(t.allocator, source, .{});
+        defer result.deinit();
+        const graph = result.ir().?;
+        const root = try graph.scopeView(.root);
+        var it = try graph.edgeIterator(.{});
+        defer it.deinit();
+        const edge = (try it.next()).?;
+        const rank: ?gv.RankDirection = try gv.read(root, .rankdir);
+        const arrows: ?gv.ArrowDirection = try gv.read(edge, .dir);
+        const order: ?gv.OutputOrder = try gv.read(root, .outputorder);
+        const mode: ?gv.ClusterMode = try gv.read(root, .clusterrank);
+        try t.expectEqual(row[0], rank.?);
+        try t.expectEqual(row[1], arrows.?);
+        try t.expectEqual(row[2], order.?);
+        try t.expectEqual(row[3], mode.?);
+    }
+}
+
+test "Graphviz enum absence, scope, explicit none, implicit empty and invalid spelling stay distinct" {
+    var result = try IR.parse(t.allocator,
+        \\digraph {
+        \\    Rankdir=LR
+        \\    subgraph s { }
+        \\    a -> b
+        \\    b -> c [dir=none]
+        \\    c -> d [dir=BOTH]
+        \\    d -> e [dir="ba" + "ck"]
+        \\}
+    , .{});
+    defer result.deinit();
+    const g = result.ir().?;
+    const root = try g.scopeView(.root);
+    try t.expectEqual(null, try gv.read(root, .rankdir));
+    try t.expectEqual(null, try gv.read(root, .outputorder));
+    try t.expectEqual(null, try gv.read(root, .clusterrank));
+    const child = try g.scopeView(@fromBackingInt(1));
+    try t.expectError(error.UnsupportedScope, gv.read(child, .rankdir));
+    try t.expectError(error.UnsupportedScope, IR.graphvizReadSession(child, .outputorder, .{}));
+    var edges = try g.edgeIterator(.{});
+    defer edges.deinit();
+    try t.expectError(error.ImplicitEmpty, gv.read((try edges.next()).?, .dir));
+    try t.expectEqual(.none, (try gv.read((try edges.next()).?, .dir)).?);
+    try t.expectError(error.InvalidValue, gv.read((try edges.next()).?, .dir));
+    const split = (try edges.next()).?;
+    try t.expectEqual(.back, (try gv.read(split, .dir)).?);
+    try checkCredits(IR, split, .dir);
+}
+
+test "Graphviz enum conversion shares generic error precedence, source locations and credits" {
+    const Case = struct { spelling: []const u8, failure: dot.ir.ReadError };
+    for ([_]Case{
+        .{ .spelling = "lr", .failure = error.InvalidValue },
+        .{ .spelling = "L", .failure = error.InvalidValue },
+        .{ .spelling = "LRx", .failure = error.InvalidValue },
+        .{ .spelling = "\" LR\"", .failure = error.InvalidValue },
+        .{ .spelling = "\"LR \"", .failure = error.InvalidValue },
+        .{ .spelling = "\"\"", .failure = error.EmptyValue },
+        .{ .spelling = "<LR>", .failure = error.UnsupportedValueForm },
+        .{ .spelling = "\"bad\" + <LR>", .failure = error.UnsupportedValueForm },
+        .{ .spelling = "\"bad\xff\"", .failure = error.InvalidIdentifier },
+    }) |case| {
+        var buf: [128]u8 = undefined;
+        const source = try std.fmt.bufPrint(&buf, "graph {{ rankdir={s} }}", .{case.spelling});
+        var result = try IR.parse(t.allocator, source, .{});
+        defer result.deinit();
+        const root = try result.ir().?.scopeView(.root);
+        try t.expectError(case.failure, gv.read(root, .rankdir));
+        const value = root.attribute("rankdir").?.value();
+        try t.expectEqualStrings(case.spelling, value.raw().?);
+        var generic = try IR.readSession(value, gv.RankDirection, .{});
+        defer generic.deinit();
+        var op = try IR.graphvizReadSession(root, .rankdir, .{});
+        defer op.deinit();
+        try t.expectEqual(case.failure, generic.run().outcome.?.failure);
+        try t.expectEqual(case.failure, op.run().outcome.?.failure);
+        try t.expectEqualDeep(generic.problem().?.location, op.problem().?.location);
+        try checkCredits(IR, root, .rankdir);
+    }
+}
+
+test "partial Graphviz enum reads retain uncertainty and locate malformed values across both routes" {
+    const source = "digraph { rankdir=lr clusterrank=local broken -> ; }";
+    inline for (.{ IR, IR.FromEvents(dot.Profile(.{})) }) |Source| {
+        var result = try Source.parsePartial(t.allocator, source, .{});
+        defer result.deinit();
+        const root = try result.ir().?.scopeView(.root);
+        const bad = (try gv.read(root, .rankdir)).unknown;
+        try t.expectEqualDeep(root.attribute("rankdir").unknown.uncertainty, bad.uncertainty);
+        const problem = bad.retained.?.problem;
+        try t.expectEqual(error.InvalidValue, problem.reason);
+        try t.expectEqualStrings("l", problem.location.?.span.slice(source));
+        try t.expect((try gv.read(root, .outputorder)).unknown.retained == null);
+        const mode = try gv.readWith(root, .clusterrank, .{});
+        try t.expectEqual(.local, mode.unknown.retained.?.value);
+        var job: IR.PartialGraphvizReadSession(.clusterrank) = try IR.graphvizReadSession(root, .clusterrank, .{});
+        defer job.deinit();
+        while (job.advance(1).outcome == null) {}
+        try t.expectEqualDeep(mode, job.run().outcome.?.success);
+    }
+}
+
+test "enum cancellation and work limits cover key lookup, comments and pending batch errors" {
+    const source =
+        \\digraph {
+        \\    "rank" + "dir"="L" /* a longer comment between operands */ + "R"
+        \\    outputorder="nodesfirst012345678901234567890123456789"
+        \\    clusterrank=GLOBAL
+        \\}
+    ;
+    var result = try IR.parse(t.allocator, source, .{});
+    defer result.deinit();
+    const root = try result.ir().?.scopeView(.root);
+    try t.expectEqual(.LR, (try gv.read(root, .rankdir)).?);
+    try t.expectError(error.InvalidValue, gv.read(root, .outputorder));
+    try t.expectError(error.InvalidValue, gv.read(root, .clusterrank));
+    inline for (.{ .rankdir, .outputorder }) |key| {
+        try checkCredits(IR, root, key);
+        var job = try IR.graphvizReadSession(root, key, .{});
+        defer job.deinit();
+        const total: usize = @intCast(job.run().total_work);
+        for (1..total) |at| {
+            var hook = Hook{ .stop = 3 };
+            var limited = try Runtime.graphvizReadSession(root, key, .{
+                .policy = .{ .execution = .{ .cancellation = true, .cancellation_interval = @intCast(at) } },
+                .cancellation = hook.token(),
+            });
+            defer limited.deinit();
+            const cancelled = limited.run();
+            try t.expectEqual(at, cancelled.total_work);
+            try t.expectEqual(error.Cancelled, cancelled.outcome.?.failure);
+            try t.expect(limited.problem() == null);
+            hook = .{ .stop = @intCast(at + 2) };
+            try t.expectError(error.Cancelled, gv.readWith(root, key, .{ .cancellation = hook.token() }));
+        }
+    }
 }

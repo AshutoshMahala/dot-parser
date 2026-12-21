@@ -16,6 +16,11 @@ statements after an error, too.
 
 ### Added
 
+- **[Graphviz enum attributes](docs/IR.md#graphviz-enum-attributes).**
+  Read `rankdir`, `outputorder` and `clusterrank` on the graph root and
+  `dir` on edges with the same calls and sessions as numeric attributes.
+  Tags preserve case, so `rankdir=LR` returns `.LR`. A missing `dir` gives
+  `null` and `dir=none` gives `.none`.
 - **[Numeric Graphviz attributes](docs/IR.md#numeric-graphviz-attributes).**
   Use `try dot.ir.graphviz.read(node, .width)` to resolve and check one
   effective value. Also supports `height`, `fontsize`, `penwidth` and

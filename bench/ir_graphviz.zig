@@ -9,21 +9,24 @@ const gv = dot.ir.graphviz;
 const Mode = enum { manual, read, bounded, budget_1, budget_4096 };
 const modes = std.meta.tags(Mode);
 
-fn query(view: anytype, comptime key: gv.Attribute, mode: Mode) !?f64 {
+fn query(view: anytype, comptime key: gv.Attribute, mode: Mode) !?gv.Value(key) {
     switch (mode) {
         .manual => {
             const winner = if (@TypeOf(view) == IR.Graph.EdgeView)
                 try view.attribute(@tagName(key))
             else
                 view.attribute(@tagName(key));
-            const value = try (winner orelse return null).value().read(f64);
-            const min: f64 = switch (key) {
-                .width => 0.01,
-                .height => 0.02,
-                .fontsize => 1,
-                .penwidth, .arrowsize => 0,
-            };
-            if (value < min) return error.BelowMinimum;
+            const value = try (winner orelse return null).value().read(gv.Value(key));
+            if (gv.Value(key) == f64) {
+                const min: f64 = switch (key) {
+                    .width => 0.01,
+                    .height => 0.02,
+                    .fontsize => 1,
+                    .penwidth, .arrowsize => 0,
+                    else => unreachable,
+                };
+                if (value < min) return error.BelowMinimum;
+            }
             return value;
         },
         .read => return gv.read(view, key),
@@ -40,7 +43,7 @@ fn query(view: anytype, comptime key: gv.Attribute, mode: Mode) !?f64 {
     }
 }
 
-fn measure(io: std.Io, out: *std.Io.Writer, tracker: *Tracker, name: []const u8, view: anytype, comptime key: gv.Attribute, expected: ?f64) !void {
+fn measure(io: std.Io, out: *std.Io.Writer, tracker: *Tracker, name: []const u8, view: anytype, comptime key: gv.Attribute, expected: ?gv.Value(key)) !void {
     const before = tracker.stats[0].allocations;
     var op = try IR.graphvizReadSession(view, key, .{});
     defer op.deinit();
@@ -105,5 +108,34 @@ pub fn main(init: std.process.Init) !void {
     defer folded.deinit();
     var edges = folded.edgeIterator();
     try measure(init.io, out, &tracker, "folded", edges.next().?, .arrowsize, 2);
+    try measureEnums(init.io, out, &tracker);
     try out.flush();
+}
+
+fn measureEnums(io: std.Io, out: *std.Io.Writer, tracker: *Tracker) !void {
+    const source =
+        \\strict digraph {
+        \\    rankdir=LR outputorder=edgesfirst clusterrank=local
+        \\    edge [dir=forward]
+        \\    a -> b [dir=none] a -> {b c} [dir=both]
+        \\    c -> d [dir="ba" + "ck"] d -> e [dir=BOTH]
+        \\}
+    ;
+    var result = try IR.parse(tracker.allocator(), source, .{});
+    defer result.deinit();
+    const graph = result.ir() orelse return error.InvalidFixture;
+    const root = try graph.scopeView(.root);
+    try measure(io, out, tracker, "root", root, .rankdir, .LR);
+    try measure(io, out, tracker, "root", root, .outputorder, .edgesfirst);
+    try measure(io, out, tracker, "root", root, .clusterrank, .local);
+    var stream = try graph.edgeIterator(.{});
+    defer stream.deinit();
+    try measure(io, out, tracker, "strict", (try stream.next()).?, .dir, .both);
+    var folded = try graph.materialize(.{});
+    defer folded.deinit();
+    var edges = folded.edgeIterator();
+    try measure(io, out, tracker, "folded", edges.next().?, .dir, .both);
+    _ = edges.next();
+    try measure(io, out, tracker, "split", edges.next().?, .dir, .back);
+    try measure(io, out, tracker, "invalid_case", edges.next().?, .dir, null);
 }

@@ -639,9 +639,20 @@ pub inline fn consumeEmbedded(query: anytype, comptime key: []const u8, grant: u
     return 1;
 }
 
+/// Direct schema lookup only runs without a live cancellation hook. Keeping
+/// the work counter separate avoids a nullable hook check on every map step.
+pub const StaticWork = struct {
+    remaining: u64,
+
+    pub inline fn spend(self: *StaticWork, count: u64) r.Error!void {
+        if (count > self.remaining) return error.WorkLimit;
+        self.remaining -= count;
+    }
+};
+
 /// Complete, unpolled single-key lookup for a known, non-port schema key.
 /// Keep the session's accounting even where the compiler removes its state.
-pub inline fn lookupStatic(comptime Graph: type, view: anytype, query: anytype, comptime key: []const u8, work: *r.Work) r.Error!?Graph.ValueView {
+pub inline fn lookupStatic(comptime Graph: type, view: anytype, query: anytype, comptime key: []const u8, work: *StaticWork) r.Error!?Graph.ValueView {
     const V = @TypeOf(view);
     const graph = query.graph;
     const id = try staticKey(graph, query.finder.kind, key, work);
@@ -719,7 +730,7 @@ inline fn plainHit(graph: anytype, kind: attrs.Kind, comptime key: []const u8, h
     return id;
 }
 
-inline fn staticKey(graph: anytype, kind: attrs.Kind, comptime key: []const u8, work: *r.Work) r.Error!u32 {
+inline fn staticKey(graph: anytype, kind: attrs.Kind, comptime key: []const u8, work: *StaticWork) r.Error!u32 {
     const slots = graph.attribute_data.table.slots;
     try work.spend(2); // start, then one hash chunk (or empty table)
     if (slots.len == 0) return none;
@@ -736,7 +747,7 @@ inline fn staticKey(graph: anytype, kind: attrs.Kind, comptime key: []const u8, 
     return probeKey(graph, kind, key, hash, slot, work);
 }
 
-noinline fn probeKey(graph: anytype, kind: attrs.Kind, key: []const u8, hash: u64, slot: usize, work: *r.Work) r.Error!u32 {
+noinline fn probeKey(graph: anytype, kind: attrs.Kind, key: []const u8, hash: u64, slot: usize, work: *StaticWork) r.Error!u32 {
     var finder: p.Key(@TypeOf(graph.*).source_capabilities) = .{ .kind = kind, .bytes = key, .hash = hash, .slot = slot, .phase = .probe };
     while (work.remaining != 0) {
         const result = finder.consume(graph, @intCast(@min(work.remaining, std.math.maxInt(u32))));

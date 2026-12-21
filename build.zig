@@ -140,7 +140,8 @@ pub fn build(b: *std.Build) void {
         .{ .name = "ir_reader_missing", .message = "typed IR struct reads require pub const Reader = ... or an explicit readAs reader" },
         .{ .name = "ir_graphviz_target", .message = "Graphviz attribute 'arrowsize' is unsupported on this IR target" },
         .{ .name = "ir_graphviz_scope", .message = "Graphviz attribute 'penwidth' is unsupported on this IR target" },
-        .{ .name = "ir_graphviz_key", .message = "has no member named 'rankdir'" },
+        .{ .name = "ir_graphviz_key", .message = "has no member named 'shape'" },
+        .{ .name = "ir_graphviz_enum_target", .message = "Graphviz attribute 'rankdir' is unsupported on this IR target" },
         .{ .name = "ir_graphviz_value", .message = "Graphviz reads require an IR node, scope or edge view with attributes" },
         .{ .name = "ir_graphviz_profile", .message = "graphvizReadSession requires a compatible IR component view" },
         .{ .name = "ir_graphviz_topology", .message = "IR attributes are disabled; enable .capabilities.attributes for attribute access and effective ports" },
@@ -519,6 +520,7 @@ pub fn build(b: *std.Build) void {
         "graph_values",
         "custom_reader",
         "graphviz_numeric",
+        "graphviz_enums",
         "graph_markup",
         "graph_label_ports",
         "materialized_attributes",
@@ -538,6 +540,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "graph_values", .stderr = @embedFile("tests/fixtures/graph_values.txt") },
         .{ .name = "custom_reader", .stderr = "a: 75%\nb: 50%\n" },
         .{ .name = "graphviz_numeric", .stderr = "a 1.5\nb 0.5\nc BelowMinimum\nd InvalidValue\n" },
+        .{ .name = "graphviz_enums", .stderr = "rankdir=LR\na -> b dir=both\nb -> c dir=none\n" },
         .{ .name = "graph_label_ports", .stderr = "<TD PORT=\"Output\">Send</TD>\n" },
         .{ .name = "graph_markup", .stderr = "a: <i>shared</i>\nb: <i>shared</i>\n" },
         .{ .name = "materialized_attributes", .stderr = @embedFile("tests/fixtures/materialized_attributes.txt") },
@@ -845,7 +848,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .imports = &.{.{ .name = "dot_parser", .module = mod }},
     }) });
-    b.step("bench-ir-graphviz", "Compare numeric Graphviz reads with manual resolution and conversion (CSV)").dependOn(&b.addRunArtifact(ir_graphviz).step);
+    b.step("bench-ir-graphviz", "Compare numeric and enum Graphviz reads with manual resolution and conversion (CSV)").dependOn(&b.addRunArtifact(ir_graphviz).step);
     check_benches.dependOn(&ir_graphviz.step);
     const ir_values_bench = b.addExecutable(.{ .name = "ir_values_bench", .root_module = b.createModule(.{
         .root_source_file = b.path("bench/ir_values.zig"),

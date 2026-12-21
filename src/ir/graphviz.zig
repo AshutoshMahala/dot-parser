@@ -4,11 +4,32 @@ const r = @import("resources.zig");
 const session = @import("graphviz_session.zig");
 const execution = @import("execution_policy.zig");
 
-pub const Attribute = enum { width, height, fontsize, penwidth, arrowsize };
+pub const Attribute = enum {
+    width,
+    height,
+    fontsize,
+    penwidth,
+    arrowsize,
+    rankdir,
+    dir,
+    outputorder,
+    clusterrank,
+};
+
+/// Enum tags are the exact, case-sensitive Graphviz spellings.
+pub const RankDirection = enum { TB, BT, LR, RL };
+/// Arrowheads at the edge ends. This never changes the edge operator.
+pub const ArrowDirection = enum { forward, back, both, none };
+pub const OutputOrder = enum { breadthfirst, nodesfirst, edgesfirst };
+pub const ClusterMode = enum { local, global, none };
 
 pub fn Value(comptime key: Attribute) type {
     return switch (key) {
         .width, .height, .fontsize, .penwidth, .arrowsize => f64,
+        .rankdir => RankDirection,
+        .dir => ArrowDirection,
+        .outputorder => OutputOrder,
+        .clusterrank => ClusterMode,
     };
 }
 
@@ -48,8 +69,13 @@ pub fn readWith(view: anytype, comptime key: Attribute, options: r.Options) Resu
 fn direct(view: anytype, comptime key: Attribute, comptime cancellable: bool, options: r.Options) Result(@TypeOf(view), key) {
     const Graph = session.GraphOf(@TypeOf(view));
     if (comptime !@hasField(Graph, "_data")) {
-        if (!cancellable or options.cancellation == null)
-            return session.readComplete(view, key, options.limits);
+        if (!cancellable or options.cancellation == null) {
+            // Keep folded map reads near the caller. In Small builds, inlining enum
+            // reads also prevents outlining shared parts of numeric edge lookups.
+            const local = @TypeOf(view) == Graph.Materialized.EdgeView or
+                (@import("builtin").mode == .small and Value(key) != f64);
+            return @call(if (local) .always_inline else .auto, session.readComplete, .{ view, key, options.limits });
+        }
     }
     const config = .{
         .runtime_policy = false,

@@ -220,8 +220,9 @@ are descriptive text from that table. The name check uses none of them.
 
 The catalog only checks names. It does **not** check values, apply defaults,
 check that an attribute is used on the right kind of object, or suggest
-spellings. The separate [numeric IR calls](IR.md#numeric-graphviz-attributes)
-check the target and minimum of one effective attribute when requested.
+spellings. On request, [Graphviz IR reads](IR.md#graphviz-read-behavior)
+check one effective attribute's target and its [numeric minimum](IR.md#numeric-graphviz-attributes)
+or [exact enum spelling](IR.md#graphviz-enum-attributes).
 
 ### Graph kinds and edge operators
 

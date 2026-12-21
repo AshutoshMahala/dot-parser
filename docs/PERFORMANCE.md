@@ -1396,6 +1396,68 @@ manual and owned-string baselines. Each pass took six runs per build,
 reversing the starting order on the second pass. Given identical generated
 code, these small timing differences are consistent with run-to-run noise.
 
+### Graphviz enum attributes
+
+`zig build bench-ir-graphviz -Doptimize=fast` also measures the
+[four enum reads](IR.md#graphviz-enum-attributes). These are macOS arm64
+results with Zig 0.17.0, compared with `7496775`. Each row gives the median
+of five process runs in ns per lookup and conversion. Each run uses the
+same warmup and rotating order as the numeric benchmark above. Manual
+lookup calls `attribute` followed by `value().read(T)`. The bounded call
+uses `max_bytes = 0`. The two grants include session setup and cleanup.
+
+| Mode and input | Manual | `read` | `readWith` | Grant 1 | Grant 4096 | Credits |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fast, `rankdir=LR` | 18.1 | 13.9 | 13.5 | 114.9 | 63.2 | 19 |
+| Fast, `outputorder=edgesfirst` | 30.0 | 25.8 | 25.8 | 204.6 | 143.0 | 30 |
+| Fast, `clusterrank=local` | 22.7 | 19.0 | 18.0 | 157.9 | 90.5 | 26 |
+| Fast, strict `dir=both` | 46.6 | 37.3 | 36.6 | 205.9 | 187.7 | 38 |
+| Fast, folded `dir=both` | 23.8 | 19.3 | 19.1 | 107.6 | 79.1 | 16 |
+| Fast, folded `dir="ba" + "ck"` | 117.4 | 115.2 | 115.2 | 161.1 | 147.1 | 23 |
+| Fast, invalid `dir=BOTH` | 19.5 | 14.6 | 14.3 | 101.5 | 72.7 | 16 |
+| Safe, `rankdir=LR` | 21.7 | 15.3 | 15.5 | 130.5 | 71.0 | 19 |
+| Small, `rankdir=LR` | 52.3 | 47.5 | 47.6 | 227.5 | 167.1 | 19 |
+
+No measured read allocated memory. With metering enabled and cancellation
+off, the complete enum sessions occupied 688 bytes inline. The partial
+`rankdir` session occupied 784 bytes. Splitting a
+value adds work to decode the operands and skip the intervening syntax.
+The strict edge needs a contribution walk. The folded edge already has a
+map of winners. In Safe, strict `dir` took 61.7 ns versus 52.7 ns manually.
+
+**Existing readers.** For each mode, the comparison alternated the baseline
+numeric benchmark, the same numeric consumer with the change, and a binary
+that also reads enums. Each column below is the geometric mean of the
+time ratios across nine numeric inputs. Negative means less time.
+
+| Mode | Numeric-only `read` | Numeric-only `readWith` | `read` with enums linked | `readWith` with enums linked |
+| --- | ---: | ---: | ---: | ---: |
+| Fast | −3.4% | −5.9% | −3.4% | −5.6% |
+| Safe | −1.7% | −3.0% | −2.2% | −3.8% |
+| Small | −10.0% | −10.1% | −8.7% | −9.4% |
+
+The Small folded `arrowsize` case took 27.0 ns before, 28.1 ns in the
+numeric-only build and 28.3 ns with enums linked. In a separate Small
+consumer reading only folded `arrowsize`, seven alternating runs gave
+17.3 → 16.3 ns for the same edge and 17.0 → 16.2 ns per edge over 2,048
+edges. The difference depends on the surrounding code.
+
+Direct reads without a cancellation hook use a single remaining-work
+counter. Inlining folded lookups and Small enum reads reduced the extra
+calls the optimizer introduced when both reader families were linked.
+Calls with a hook continue to use the polling session. The numeric
+benchmark retained its credits and session sizes. All 20,747 numeric
+traces matched `7496775` for final step work, total credits, polls and
+outcomes. Across the nine numeric cases, geometric mean session times
+changed by −4.3% to +2.2% at grants 1 and 4096.
+
+The same six consumers described above produced byte-identical code and
+constant sections in all 18 comparisons against `7496775`. For a separate
+probe that called all five numeric keys, the direct wrappers' `__text`
+section shrank by 1,180 bytes in Fast, 1,244 in Safe and 488 in Small.
+The numeric session wrappers had identical code in Fast and Small and
+grew by 12 bytes in Safe.
+
 ### Label port lookup
 
 Run `zig build bench-ir-label-ports -Doptimize=fast` for the current
