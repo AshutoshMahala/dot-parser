@@ -94,7 +94,12 @@ pub fn prefix(comptime backend: Backend, comptime bounded: bool, comptime mode: 
             consumed = width;
         }
         while (limit - consumed >= width) {
-            const bytes: Bytes = source[start + consumed ..][0..width].*;
+            // The short bounded scan favors direct indexing. For long runs,
+            // let Safe hoist the base and avoid a checked u32 add per vector.
+            const bytes: Bytes = if (bounded)
+                source[start + consumed ..][0..width].*
+            else
+                source[start..][consumed..][0..width].*;
             const bad = ~goodMask(mode, bytes);
             if (bad != 0) return .{ .consumed = consumed + @as(u32, @intCast(@ctz(bad))), .examined = consumed + width };
             consumed += width;
@@ -176,6 +181,22 @@ test "plain block runs have no window cap while bounded runs stop at 64 bytes" {
             try std.testing.expectEqual(Run{ .consumed = bytes.len - start, .examined = bytes.len - start }, plain);
             try std.testing.expectEqual(Run{ .consumed = 64, .examined = 64 }, bounded);
         }
+    }
+}
+
+test "long names keep the exact vector frontier at an unaligned offset" {
+    const start = 3;
+    const pattern = "Node_09-.:é";
+    var bytes: [start + 256]u8 = undefined;
+    @memset(bytes[0..start], 0);
+    for (bytes[start..], 0..) |*byte, i| byte.* = pattern[i % pattern.len];
+    for (64..256) |at| {
+        const saved = bytes[start + at];
+        bytes[start + at] = '/';
+        const end = (at / width + 1) * width;
+        try std.testing.expectEqual(Run{ .consumed = @intCast(at), .examined = @intCast(end) }, prefix(.block, false, .name, &bytes, start));
+        try std.testing.expectEqual(Run{ .consumed = 64, .examined = 64 }, prefix(.block, true, .name, &bytes, start));
+        bytes[start + at] = saved;
     }
 }
 
