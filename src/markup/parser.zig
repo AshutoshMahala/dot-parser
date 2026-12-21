@@ -310,7 +310,10 @@ pub fn MachineWithInputEncoding(comptime actual: support.encoding.Actual, compti
                         if (scan.ready) self.scanned(stack, sink);
                         return scan.work_used;
                     }
-                    if (self.scanner.stepReady()) self.scanned(stack, sink);
+                    // In Safe, inlining the entire unbounded block scanner into
+                    // the grammar loop costs throughput on short names.
+                    const scan_call: std.lang.CallModifier = if (backend == .block and !metered and !cancellable and @import("builtin").mode == .safe) .never_inline else .auto;
+                    if (@call(scan_call, Scanner.stepReady, .{&self.scanner})) self.scanned(stack, sink);
                 },
                 .grammar => switch (self.token.kind) {
                     .eof => {

@@ -310,7 +310,10 @@ pub fn ScannerWithFraming(comptime actual: encoding.Actual, comptime backend: po
             }
             if (bounded) {
                 if (backend == .block and self.skipRun()) return false;
-                return self.stepNative();
+                // Keep the readiness check small enough to inline into Safe's
+                // per-byte cancellation loop. Each call still takes one step.
+                const step_call: @import("std").lang.CallModifier = if (backend == .scalar and !metered and @import("builtin").mode == .safe) .never_inline else .auto;
+                return @call(step_call, Self.stepNative, .{self});
             }
             while (true) {
                 _ = self.skipRun();
