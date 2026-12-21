@@ -5,6 +5,34 @@ const gv = dot.ir.graphviz;
 const IR = dot.ir.Lowering(.{ .policy = .{ .execution = .{ .metering = true, .cancellation = true } } });
 const Runtime = dot.ir.Lowering(.{ .runtime_policy = true });
 
+test "catalog diagnostics and Graphviz reads leave application values independent" {
+    const Dot = dot.Profile(.{ .policy = .{ .validation = .{
+        .graphviz = .{ .unknown_attribute = .warning },
+    } } });
+    const Direction = enum { auto, LR };
+    const source = "digraph { rankdir=auto; node [width=0]; a [job_priority=7] }";
+    inline for (.{ IR.From(Dot), IR.FromEvents(Dot) }) |Source| {
+        var bag: dot.FixedDiagnosticBag(4) = .{};
+        var result = try Source.parse(t.allocator, source, .{ .diagnostics = bag.sink() });
+        defer result.deinit();
+        const graph = result.ir().?;
+        const root = try graph.scopeView(.root);
+        var nodes = graph.nodeIterator();
+        const node = nodes.next().?;
+
+        try t.expectEqual(1, bag.items().len);
+        try t.expectEqualStrings("job_priority", bag.items()[0].span.slice(source));
+        try t.expectError(error.InvalidValue, gv.read(root, .rankdir));
+        try t.expectError(error.BelowMinimum, gv.read(node, .width));
+
+        try t.expectEqual(.auto, try root.attribute("rankdir").?.value().read(Direction));
+        try t.expectEqual(0, try node.attribute("width").?.value().read(f64));
+        try t.expectEqual(7, try node.attribute("job_priority").?.value().read(u8));
+        try t.expect(result.checking.validation.?.documentValid());
+        try t.expectEqual(1, bag.items().len);
+    }
+}
+
 test "Graphviz targets and numeric rules agree with the catalog and generic reads" {
     const source =
         \\digraph {

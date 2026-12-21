@@ -2,9 +2,8 @@
 
 > **Unreleased.** Not in 0.5.0: the whole `dot.ir` layer is new on `main`.
 
-`dot.ir` is an optional layer above the parser. It turns a parsed DOT file into
-a graph, following Graphviz's rules for names, subgraphs and attributes (with
-some [known differences](#default-and-update-rules)). You get:
+`dot.ir` is an optional layer above the parser. It resolves DOT names,
+subgraph membership and effective attributes. You get:
 
 - **one node per name**: `a`, `"a"` and `"a" + ""` are the same node;
 - **subgraphs** and the nodes in them, with a reopened named subgraph merged
@@ -15,6 +14,10 @@ some [known differences](#default-and-update-rules)). You get:
   Its four edges are produced only when you ask for them.
 
 Ordinary parsing never runs this layer or allocates anything for it.
+Building the graph preserves attribute spellings. You choose
+[how to read a value](#choosing-an-attribute-reader). See
+[default and update rules](#default-and-update-rules) for the graph
+semantics and known differences from Graphviz.
 
 **Words used in this guide**
 
@@ -94,10 +97,7 @@ What `dot.ir.parse` does:
 | Get every edge, one at a time or as an array | [Expand edges](#expand-edges) |
 | Walk the edges at each node | [Walk the edges at a node](#walk-the-edges-at-a-node) |
 | Read attribute values, defaults and ports | [Read effective attributes](#read-effective-attributes) |
-| Read a value as an integer, float, boolean or enum | [Typed value reads](#typed-value-reads) |
-| Read a value using your own grammar | [Custom value readers](#custom-value-readers) |
-| Look up a numeric Graphviz attribute and check its minimum | [Numeric Graphviz attributes](#numeric-graphviz-attributes) |
-| Read layout direction, arrowheads, output order or cluster mode | [Graphviz enum attributes](#graphviz-enum-attributes) |
+| Interpret an attribute as a Zig type or use Graphviz rules | [Choosing an attribute reader](#choosing-an-attribute-reader) |
 | Walk a label tree that DOT already checked | [Reuse markup results](#reuse-markup-results) |
 | Follow an edge port into a table or cell | [Resolve label ports](#resolve-label-ports) |
 | Keep only topology, add indexes, read UTF-16/32 | [Choose what the graph keeps](#choose-what-the-graph-keeps) |
@@ -936,6 +936,27 @@ no `deinit()`. `toString` makes two passes (count, then write) and one exact
 allocation; both passes share the budget, and on failure nothing is returned.
 Writer-based calls may have written a prefix when they fail.
 
+### Choosing an attribute reader
+
+| What you need | Call on a complete graph |
+| --- | --- |
+| Original spelling or individual operands | [`value.raw()` or `value.parts()`](#values-spelling-operands-and-joined-text) |
+| A number, boolean, enum or struct with a reader | [`try value.read(T)`](#typed-value-reads) |
+| Your own grammar, including for a built-in type | [`try value.readAs(R)`](#custom-value-readers) |
+| A supported Graphviz attribute with its target and value checks | [`try dot.ir.graphviz.read(view, key)`](#graphviz-read-behavior) |
+
+To get a node's value, look up `node.attribute(key)` and call `attr.value()`
+when present. If you use the bounded calls, `attributeWith` and `readWith`
+each have their own budget. The Graphviz call combines lookup and conversion
+under one budget for the [five numeric](#numeric-graphviz-attributes) and
+[four enum](#graphviz-enum-attributes) keys listed below.
+
+For example, given `a [width=0]`, reading the value as `f64` returns zero.
+`dot.ir.graphviz.read(node, .width)` returns `error.BelowMinimum`. Both calls
+leave the graph, the source and the diagnostic bag unchanged. The optional
+[DOT catalog check](POLICIES.md#optional-graphviz-attribute-catalog) checks
+names only. It never runs an IR value reader.
+
 ### Typed value reads
 
 Use `read(T)` when your application knows the type. Given a node with
@@ -949,7 +970,7 @@ if (node.attribute("priority")) |attr| {
 ```
 
 The same call works on effective values from scopes, nodes, streamed edges
-and materialized edges with attributes. Lookup and conversion are separate.
+and materialized edges with attributes.
 On a partial graph, reading an `.unknown` answer's retained candidate leaves
 the answer uncertain. Conversion never changes graph validity or diagnostics.
 

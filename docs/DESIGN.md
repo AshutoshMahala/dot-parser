@@ -666,6 +666,20 @@ Building it from a `Document` is called *lowering*.
   from the same profile that accepted it, so settings such as reading `graph`
   as generic can't silently change what the file means.
 
+### The application chooses what an attribute means
+
+The graph resolves which value wins. A [typed read](IR.md#choosing-an-attribute-reader)
+interprets that value only when the caller asks. For example, a workflow
+tool can read `rankdir=auto` with its own `enum { auto, LR }`. The optional
+Graphviz reader rejects `auto` because it expects one of four layout
+directions. The tool can still use the original value and its source location.
+
+Keeping the choice at the call site lets applications share the same graph
+without agreeing on a vocabulary. The Graphviz helpers reuse the ordinary
+lookup and conversion code, adding target and value checks for selected
+attributes. They never change graph validity, fill in renderer defaults or
+predict whether Graphviz will render a file.
+
 ### Edge sets stay compact until you ask for edges
 
 `a -> { b c }` is kept as one connection. Individual edges exist only when you
