@@ -403,6 +403,26 @@ test "Graphviz headers remain independently checkable after syntax errors" {
     };
 }
 
+test "Graphviz vocabulary folds only ASCII letters in attribute names" {
+    var source = "<FoNt pOiNt-SiZe='1'>".*;
+    const header: markup.ValidationScope = .{ .opening_header = .{
+        .span = .{ .start = 0, .len = source.len },
+        .name = .{ .start = 1, .len = 4 },
+        .attributes = &.{.{ .name = .{ .start = 6, .len = 10 }, .value = .{ .start = 17, .len = 3 } }},
+    } };
+    for (source[6..16]) |*letter| {
+        const saved = letter.*;
+        defer letter.* = saved;
+        for (0..256) |byte| {
+            letter.* = @intCast(byte);
+            const allowed = std.ascii.eqlIgnoreCase(source[6..16], "POINT-SIZE");
+            const checked = Graphviz.validateScopeIn(&source, header, .{}, discard, .{});
+            try equal(.complete, checked.completion);
+            try equal(@as(u64, @intFromBool(!allowed)), checked.errors);
+        }
+    }
+}
+
 test "standalone scope vocabulary requires owner context for attributes and checks bounds" {
     const source = "<BR SRC='x'>";
     const name: markup.location.Span = .{ .start = 4, .len = 3 };

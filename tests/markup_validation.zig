@@ -81,6 +81,24 @@ test "UTF-8 valid boundaries and bytewise recovery do not reinterpret content" {
     }
 }
 
+test "UTF-8 ASCII runs stop at every byte lane and respect the end of the scope" {
+    var source: [96]u8 = @splat('x');
+    source[2] = 0xff; // Before the unaligned start.
+    source[92] = 0xc2;
+    source[93] = 0x80; // The continuation is outside the scope.
+    for (0..8) |lane| {
+        const at = 3 + 1 + 5 * 8 + lane;
+        source[at] = 0xff;
+        defer source[at] = 'x';
+        var bag: markup.FixedDiagnosticBag(3) = .{};
+        const checked = Encoding.validateScopeIn(&source, .{ .bytes = .{ .start = 3, .len = 90 } }, .{}, bag.sink(), .{});
+        try equal(.complete, checked.completion);
+        try equal(@as(u64, 2), checked.errors);
+        try equal(@as(u32, @intCast(at)), bag.items()[0].span.start);
+        try equal(@as(u32, 92), bag.items()[1].span.start);
+    }
+}
+
 test "UTF-8 fast loops match the general reader at arbitrary scope boundaries" {
     var prng = std.Random.DefaultPrng.init(0x656e636f64696e67);
     const random = prng.random();

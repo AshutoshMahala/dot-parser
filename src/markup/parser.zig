@@ -476,9 +476,9 @@ pub fn MachineWithInputEncoding(comptime actual: support.encoding.Actual, compti
                 },
             }
         }
-        fn requested(self: *const Self) bool {
+        inline fn requested(self: *const Self, hook: Hook) bool {
             if (!cancellable) return false;
-            const signalled = if (self.hook) |h| h.requested() else false;
+            const signalled = if (hook) |h| h.requested() else false;
             // A hook may synchronously cancel this session and return false.
             // Re-read the terminal state before touching its aborted builder.
             return signalled or self.terminal != null;
@@ -488,9 +488,11 @@ pub fn MachineWithInputEncoding(comptime actual: support.encoding.Actual, compti
             return self.terminal.?;
         }
         pub fn run(self: *Self, stack: *scratch.Stack, sink: anytype) result.Report {
+            // The hook binding is stable. Poll its live state at every due step.
+            const hook = self.hook;
             var polling: Polling = .{};
             while (self.terminal == null) {
-                if (polling.due(self.cancellationInterval()) and self.requested()) return self.cancel(stack, sink);
+                if (polling.due(self.cancellationInterval()) and self.requested(hook)) return self.cancel(stack, sink);
                 polling.spend(1);
                 self.step(stack, sink, false, 1);
             }
@@ -510,7 +512,7 @@ pub fn MachineWithInputEncoding(comptime actual: support.encoding.Actual, compti
             var used: u32 = 0;
             var polling: Polling = .{};
             while (self.terminal == null) {
-                if (polling.due(self.cancellationInterval()) and self.requested()) {
+                if (polling.due(self.cancellationInterval()) and self.requested(self.hook)) {
                     _ = self.cancel(stack, sink);
                     break;
                 }

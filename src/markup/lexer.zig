@@ -365,7 +365,7 @@ pub fn ScannerWithFraming(comptime actual: encoding.Actual, comptime backend: po
                 return false;
             }
             const at = self.offset;
-            if (at == enc.units(self.source)) {
+            if (at >= enc.units(self.source)) {
                 switch (self.state) {
                     .reference_start => return self.malformedReference(.missing_name),
                     .reference_number_start, .reference_hex_start => return self.malformedReference(.missing_digits),

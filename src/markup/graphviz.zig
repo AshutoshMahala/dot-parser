@@ -5,12 +5,24 @@ const std = @import("std");
 
 pub const Element = enum(u4) { TABLE, TR, TD, FONT, BR, IMG, I, B, U, O, SUB, SUP, S, HR, VR };
 
+// Specialize these short literals. Only letters may fold case, otherwise
+// e.g. a carriage return would match the hyphen in POINT-SIZE.
+inline fn eqlKeyword(name: []const u8, comptime keyword: []const u8) bool {
+    if (name.len != keyword.len) return false;
+    inline for (keyword, 0..) |letter, i| {
+        if (comptime std.ascii.isAlphabetic(letter)) {
+            if ((name[i] | 0x20) != std.ascii.toLower(letter)) return false;
+        } else if (name[i] != letter) return false;
+    }
+    return true;
+}
+
 /// Bounded ASCII comparisons: even an arbitrarily long input name takes no
 /// byte walk. Names are borrowed, never case-normalized in retained storage.
 pub fn element(name: []const u8) ?Element {
     if (name.len > 5) return null;
     inline for (@typeInfo(Element).@"enum".field_names) |field| {
-        if (std.ascii.eqlIgnoreCase(name, field)) return @field(Element, field);
+        if (eqlKeyword(name, field)) return @field(Element, field);
     }
     return null;
 }
@@ -54,7 +66,7 @@ pub fn allowsAttribute(owner: Element, name: []const u8) bool {
 
 fn matches(name: []const u8, comptime names: anytype) bool {
     inline for (names) |candidate| {
-        if (std.ascii.eqlIgnoreCase(name, candidate)) return true;
+        if (eqlKeyword(name, candidate)) return true;
     }
     return false;
 }

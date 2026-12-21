@@ -43,6 +43,15 @@ fn goodMask(comptime mode: Mode, bytes: Bytes) Bits {
     return good;
 }
 fn goodByte(comptime mode: Mode, byte: u8) bool {
+    if (mode == .text) {
+        // Small emits a compact membership test for these boundaries.
+        // In speed builds the block scanner shares the control check below.
+        if (@import("builtin").mode == .small) return switch (byte) {
+            0...8, 11, 12, 14...31, '&', '<' => false,
+            else => true,
+        };
+        if (byte > '<') return true;
+    }
     const space = byte == ' ' or byte == '\t' or byte == '\r' or byte == '\n';
     if (mode == .space) return space;
     if (mode == .name) return (byte >= 'a' and byte <= 'z') or (byte >= 'A' and byte <= 'Z') or
@@ -92,10 +101,9 @@ pub fn prefix(comptime backend: Backend, comptime bounded: bool, comptime mode: 
         }
         if (!bounded) return scalarTail(mode, source, start, consumed, limit);
     }
-    // Keep the scalar backend's loop local; routing it through the block-only
-    // short-tail helper adds induction bookkeeping in native optimized builds.
+    const bytes = source[start..][0..limit];
     while (consumed < limit) : (consumed += 1) {
-        if (!goodByte(mode, source[start + consumed])) return .{ .consumed = consumed, .examined = consumed + 1 };
+        if (!goodByte(mode, bytes[consumed])) return .{ .consumed = consumed, .examined = consumed + 1 };
     }
     return .{ .consumed = consumed, .examined = consumed };
 }

@@ -94,10 +94,12 @@ fn lexicalParity(bytes: []const u8) !void {
 }
 
 test "comment tokens agree across scanners, truncations, recovery and block boundaries" {
+    const run = &@as([95]u8, @splat('x'));
+    const long_comments = "\"a\"/*" ++ run ++ "*** /" ++ run ++ "**/+//" ++ run ++ "\r\n\"b\"#tail";
     for ([_][]const u8{
-        source,                           "",           "#",                 "//",                       "/**/",              "/*/",               "//\r\n#\r/**/",
-        "\"a\"/*x*//*y*/+//z\n\"b\"#end", "\"a\"/**/;", "\"a\"/*ok*/ /*bad", "\"a\"+/*ok*/ @ //next\nx", "1e3/**/1.2.3#tail", "@/*ok*/-->/x#tail", "<// # /* */>/*dot*/",
-        "//\x00\xff\r/*\x00\xff*/#\xff",
+        source,                           "",            "#",                 "//",                       "/**/",              "/*/",               "//\r\n#\r/**/",
+        "\"a\"/*x*//*y*/+//z\n\"b\"#end", "\"a\"/**/;",  "\"a\"/*ok*/ /*bad", "\"a\"+/*ok*/ @ //next\nx", "1e3/**/1.2.3#tail", "@/*ok*/-->/x#tail", "<// # /* */>/*dot*/",
+        "//\x00\xff\r/*\x00\xff*/#\xff",  long_comments,
     }) |item| {
         for (0..item.len + 1) |end| try lexicalParity(item[0..end]);
         var shifted: [512]u8 = undefined;

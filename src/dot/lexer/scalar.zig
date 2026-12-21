@@ -324,8 +324,20 @@ fn ScannerConfigured(comptime actual: encoding.Actual, comptime metered: bool, c
                                 }
                                 remaining -= 1;
                             }
-                            // Charge before examining one byte or EOF. Keep
-                            // repeated states in their specialized inner loop.
+                            // Size optimization otherwise dispatches the state machine
+                            // for every comment byte. Leave delimiters and EOF to
+                            // microstep, and keep all counted scans byte-at-a-time.
+                            if (comptime @import("builtin").mode == .small and enc.width == 1 and
+                                !bounded and !metered and !audited and
+                                (state == .line_comment or state == .block_comment))
+                            {
+                                var i: usize = self.cursor;
+                                while (i < self.source.len) : (i += 1) {
+                                    const b = self.source[i];
+                                    if (if (state == .line_comment) b == '\r' or b == '\n' else b == '*') break;
+                                }
+                                self.cursor = @intCast(i);
+                            }
                             const next_state = self.microstep(state);
                             if (next_state == .ready) break :scan_done;
                             if (next_state == state) continue;

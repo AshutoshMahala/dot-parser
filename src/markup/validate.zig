@@ -453,7 +453,11 @@ pub fn LabelValidator(comptime actual: support.encoding.Actual, comptime fixed: 
                             // The retained value includes its original quotes.
                             if (!checkReferences(source, .{ .start = attr.value.start + enc.width, .len = attr.value.len - 2 * enc.width }, true, &offset, &poller, &result, sink, settings, hook)) return result;
                         }
-                        if (document.node(@fromBackingInt(@intCast(id))).?.headerComplete().? and !checkHeader(node.name, owner, header, &gaps, &result, sink, settings)) return result;
+                        if (mode == .graphviz and rules(settings).graphviz.invalid_value != .off) {
+                            // Only an unfinished subtree can have a partial header.
+                            const complete = node.subtree_end != 0 or document.node(@fromBackingInt(@intCast(id))).?.headerComplete().?;
+                            if (complete and !checkHeader(node.name, owner, header, &gaps, &result, sink, settings)) return result;
+                        }
                     },
                     .text => if (!checkReferences(source, node.span, false, &offset, &poller, &result, sink, settings, hook)) return result,
                     .comment, .cdata => {},
@@ -834,60 +838,39 @@ pub fn LabelValidator(comptime actual: support.encoding.Actual, comptime fixed: 
         fn encodingThrough(source: []const u8, through: u32, offset: *Offset, poller: *Poller, result: *Result, sink: diagnostic.Sink, settings: Settings, hook: Hook) bool {
             if (comptime !has_encoding) return true;
             if (rules(settings).invalid_encoding == .off) return true;
-            if (!cancellable) {
-                // Keep the direct, unchunked loop when polling is compiled out.
-                while (offset.* < source.len and offset.* <= through) {
-                    const at = offset.*;
-                    // Keep the length in a register for UTF-8. Returning the
-                    // general reader's length/error aggregate on every scalar
-                    // causes a stack round trip even for valid input.
+            // Publish progress even on a sink stop. Scan compiles away without
+            // cancellation. The inclusive bound applies to scalar starts.
+            var cursor = offset.*;
+            defer offset.* = cursor;
+            var scan = Poller.Scan.init(cursor, poller.*);
+            const limit = @min(@as(u32, @intCast(source.len)), through +| 1);
+            while (cursor < limit) {
+                if (!scan.check(cursor, result, hook)) return false;
+                const end = scan.end(limit);
+                while (cursor < end) {
+                    const at = cursor;
                     if (actual == .utf8) {
                         if (source[at] < 0x80) {
-                            offset.* += 1;
+                            cursor += 1;
+                            // Unaligned, endian-independent ASCII runs never
+                            // cross the scope or the next cancellation check.
+                            while (end - cursor >= 8) : (cursor += 8) {
+                                const word: u64 = std.mem.bytesToValue(u64, source[cursor..][0..8]);
+                                if (word & 0x8080808080808080 != 0) break;
+                            }
                             continue;
                         }
-                        if (support.utf8.sequenceLength(source[at..])) |len| {
-                            offset.* += len;
-                        } else {
-                            offset.* += 1;
-                            const code: diagnostic.Code = if (rules(settings).invalid_encoding == .err) .invalid_encoding else .invalid_encoding_tolerated;
-                            if (!emit(result, sink, .{ .code = code, .span = .{ .start = at, .len = 1 }, .details = .{ .invalid_encoding = .{ .unit = source[at], .encoding = actual } } }, settings)) return false;
-                        }
-                        continue;
-                    }
-                    const step = support.encoding.validationStep(actual, source, at);
-                    offset.* += step.len;
-                    if (step.invalid) |bad| {
-                        const code: diagnostic.Code = if (rules(settings).invalid_encoding == .err) .invalid_encoding else .invalid_encoding_tolerated;
-                        if (!emit(result, sink, .{ .code = code, .span = .{ .start = at, .len = step.len }, .details = .{ .invalid_encoding = bad } }, settings)) return false;
-                    }
-                }
-            } else {
-                // Publish the local cursor on every exit, including sink stops.
-                var cursor = offset.*;
-                defer offset.* = cursor;
-                var scan = Poller.Scan.init(cursor, poller.*);
-                const limit = @min(@as(u32, @intCast(source.len)), through +| 1);
-                while (cursor < limit) {
-                    if (!scan.check(cursor, result, hook)) return false;
-                    const end = scan.end(limit);
-                    // Finish whole scalars; sink stops inside chunks stay immediate.
-                    while (cursor < end) {
-                        const at = cursor;
-                        if (actual == .utf8) {
-                            if (source[at] < 0x80) {
-                                cursor += 1;
-                                continue;
-                            }
+                        // Only possible UTF-8 leads need a continuation check.
+                        if (source[at] >= 0xc2 and source[at] <= 0xf4) {
                             if (support.utf8.sequenceLength(source[at..])) |len| {
                                 cursor += len;
-                            } else {
-                                cursor += 1;
-                                const code: diagnostic.Code = if (rules(settings).invalid_encoding == .err) .invalid_encoding else .invalid_encoding_tolerated;
-                                if (!emit(result, sink, .{ .code = code, .span = .{ .start = at, .len = 1 }, .details = .{ .invalid_encoding = .{ .unit = source[at], .encoding = actual } } }, settings)) return false;
+                                continue;
                             }
-                            continue;
                         }
+                        cursor += 1;
+                        const code: diagnostic.Code = if (rules(settings).invalid_encoding == .err) .invalid_encoding else .invalid_encoding_tolerated;
+                        if (!emit(result, sink, .{ .code = code, .span = .{ .start = at, .len = 1 }, .details = .{ .invalid_encoding = .{ .unit = source[at], .encoding = actual } } }, settings)) return false;
+                    } else {
                         const step = support.encoding.validationStep(actual, source, at);
                         cursor += step.len;
                         if (step.invalid) |bad| {
@@ -896,9 +879,9 @@ pub fn LabelValidator(comptime actual: support.encoding.Actual, comptime fixed: 
                         }
                     }
                 }
-                scan.flush(cursor, poller);
             }
-            if (offset.* == source.len) result.checks.invalid_encoding = .complete;
+            scan.flush(cursor, poller);
+            if (cursor == source.len) result.checks.invalid_encoding = .complete;
             return true;
         }
     };
