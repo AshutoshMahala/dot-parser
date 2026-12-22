@@ -1,13 +1,12 @@
 # Changelog
 
-Notable changes to dot-parser. During `0.x`, minor versions may break
-compatibility, including diagnostic codes and enum values. Breaking changes
-are marked; no compatibility shims are kept.
+The [public Zig API](docs/DESIGN.md#api-stability) is stable starting with
+0.6.0. We expect breaking changes to be rare and mark them **Breaking**.
 
 ## Unreleased
 
-Changes on `main` since 0.5.0. They are not in a release yet, and they need
-Zig 0.17.0.
+The upcoming **0.6.0** release requires Zig 0.17.0. If you're upgrading
+from 0.5.0, the breaking changes below still apply.
 
 This adds an optional graph layer for DOT (`dot.ir`), events for building your
 own output from a DOT parse, a third module for checking string values, and
@@ -16,42 +15,6 @@ statements after an error, too.
 
 ### Added
 
-- **[Graphviz enum attributes](docs/IR.md#graphviz-enum-attributes).**
-  Read `rankdir`, `outputorder` and `clusterrank` on the graph root and
-  `dir` on edges with the same calls and sessions as numeric attributes.
-  Tags preserve case, so `rankdir=LR` returns `.LR`. A missing `dir` gives
-  `null` and `dir=none` gives `.none`.
-- **[Numeric Graphviz attributes](docs/IR.md#numeric-graphviz-attributes).**
-  Use `try dot.ir.graphviz.read(node, .width)` to resolve and check one
-  effective value. Also supports `height`, `fontsize`, `penwidth` and
-  `arrowsize`. Bounded calls and sessions share a budget across lookup and
-  conversion. Partial graphs retain provisional values and their problems.
-- **[Custom IR value readers](docs/IR.md#custom-value-readers).** Declare a
-  reader on your struct for `value.read(T)` or select one with `value.readAs(R)`.
-  Both support bounded calls, resumable sessions and application errors
-  with original source locations. See the [percentage example](examples/custom_reader.zig).
-- **[Typed IR values](docs/IR.md#typed-value-reads).** Read an effective
-  attribute as an integer, `f32`, `f64`, boolean or enum with `try value.read(T)`. Use
-  `readWith` for limits and cancellation or `IR.readSession` to pause and
-  get original source locations for failed conversions. Reads allocate no
-  heap memory and preserve the original spelling and operands. Float reads
-  preserve signed zero and report `ValueUnderflow` when a nonzero decimal
-  rounds to zero.
-- **[Label port lookup](docs/IR.md#resolve-label-ports).** Opt in with
-  `markup.Profile(.{ .ports = true })` and DOT markup retention. Resolve a
-  tail or head to its table or cell, stream matches or run either query in
-  small steps. Custom processors can provide their own declarations.
-- **Markup results in the graph layer.** `IR.From(Dot)` builds complete or
-  partial graphs with your DOT profile. Use `result.lookupMarkup(part)` to
-  visit retained label trees or `Source.bindMarkup` to borrow existing
-  results, including delayed selections. Lookup never parses the label again.
-
-- **DOT event boundaries.** Opt-in `observations.delimiter` reports brace and
-  bracket tokens, including recovery boundaries; `statement_extents` fills
-  commit spans, and `coverage` adds retained-end/root-closed facts to the bound
-  result. `Observations.all` now includes delimiter callbacks. Extents and
-  coverage remain independent opt-ins; ordinary parsing is unchanged.
-  `zig build bench-event-boundaries -Doptimize=fast` reports their costs.
 - **Semantic graph layer, `dot.ir`.** It turns an accepted DOT document into a
   graph: one node per name (`a` and `"a"` are the same node), subgraph
   membership, and the effective attributes of each node, edge and graph after
@@ -60,43 +23,31 @@ statements after an error, too.
   `dot.ir.parse` parses, checks and builds the graph in one call; ordinary
   parsing doesn't run or allocate any of it. See
   [Semantic graph](docs/IR.md).
-  - **Construction from events.** `IR.FromEvents(Dot).parse` checks and builds a
-    complete graph without retaining a Document. It binds the DOT profile,
-    stages active statements and shares IR semantics, limits and cancellation.
-    The existing Document route stays the default. Diagnostic order can differ;
-    staging and growable output can cost more on giant statements.
-    Node-only chains use a direct construction path; large construction pools
-    use pages to reduce repeated copying, with final storage unchanged.
-  - **Outlines during event construction.** `IR.FromEvents(Dot).Observe(Consumer)`
-    forwards the same DOT events before their IR work. The required `.observer`
-    owns its outline; subscriptions, extents, recovery and scope context follow
-    standalone events. Callback errors retain their type, and `.stop` returns
-    `ObserverStopped`. `checking.coverage` is available in both bindings.
-  - **Partial construction from events.** `EventIR.parsePartial` returns the
-    existing `PartialGraph`, retaining committed later statements and nested
-    children of abandoned statements, with gaps and qualified query answers.
-    Observer recovery is independent: ending an observer's delivery after a
-    syntax error does not disable IR retention. Explicit observer stops/errors
-    and operational failures still prevent publication.
-  - **Fixed storage for event construction.** `parseIn` / `parsePartialIn` and
-    `FixedSession` / `FixedPartialSession` use caller-owned graph and scratch
-    pools. Bounds are explicit (`parseBounds`); partial recovery bookkeeping
-    is optional. Exact-fit storage succeeds, shortages report their resource
-    and publish no graph, and construction never uses a query allocator.
-    `bench-ir-fixed-events` compares the whole fixed Document/event routes.
-  - **Resumable construction from events.** `EventIR.Session` and
-    `PartialSession` share a grant across DOT, validation and IR construction,
-    with no hidden Document or measuring pass. They preserve observer forwarding,
-    independent recovery, limits and cancellation. This increment accepts UTF-8
-    and ASCII; native-encoding sessions and fixed event storage remain pending.
-    The existing one-shot/default paths remain separate.
-    Scanner and name-hashing runs share the same credit and cancellation
-    boundaries with less dispatch overhead; nesting scratch grows only before
-    a possible scope push and is released before final IR publication.
   - **Reading the graph.** Node, subgraph and edge views; `findNode`,
     `hasEdge` and membership queries; attribute lookup and listing; value views
     that keep the original spelling and print the joined value with `{f}`; edge
     ports with `tailPort()` / `headPort()`, including ports written as `a:p`.
+  - **Typed values.** `try value.read(T)` reads an effective attribute as an
+    integer, `f32`, `f64`, `bool` or enum. The built-in grammars are strict:
+    no trimming, units or case folding. A struct can declare its own reader
+    for `read(T)`, or you can choose a reader per call with `readAs(R)`.
+    Reads allocate nothing and never change the graph or its diagnostics.
+    Sessions also report where a value that failed to convert was written.
+    See [Reading graph attribute values](docs/IR_VALUES.md).
+  - **Graphviz attributes.** `try dot.ir.graphviz.read(view, .width)` reads
+    one effective value and checks where the key may be used and, for numbers,
+    Graphviz's documented minimum. It supports `width`, `height`, `fontsize`,
+    `penwidth` and `arrowsize` (as `f64`), and `rankdir`, `dir`, `outputorder`
+    and `clusterrank` (as enums). A missing attribute gives `null`; Graphviz's
+    defaults are never filled in.
+  - **Checked labels in the graph.** `IR.From(Dot)` builds the graph with your
+    own DOT profile and can keep the labels it checked. `result.lookupMarkup(part)`
+    finds the label tree for a value without parsing it again, and
+    `Source.bindMarkup` does the same for a DOT result you already have,
+    including labels you check later. With `markup.Profile(.{ .ports = true })`,
+    `resolveTailPort` and `resolveHeadPort` find the table or cell that declares
+    an edge's port, and `portMatches` lists every match. Custom label
+    processors can supply their own port declarations.
   - **Edges when you ask.** `edgeIterator` gives edges one at a time.
     `materialize` builds the whole edge list once, with each edge's final
     attributes. Optional adjacency (`.adjacency = .forward`, `.backward` or
@@ -104,19 +55,30 @@ statements after an error, too.
   - **Unfinished files.** `dot.ir.parsePartial` and `lowerPartial` build a
     graph from a file with syntax errors. Answers that the missing text could
     still change come back as unknown (`Knowledge(T)`).
+  - **Building from events.** `IR.FromEvents(Dot)` builds the same graph
+    straight from parse events, without keeping a `Document`: in one call
+    (`parse`, `parsePartial`), in caller-owned buffers (`parseIn`,
+    `parsePartialIn`), or in small steps with one budget for parsing, checking
+    and building (`Session`, `PartialSession`, for UTF-8 and ASCII input).
+    `Observe(Consumer)` also passes the events to your own consumer, for
+    example to build an outline from the same parse. The bound DOT profile
+    can't check labels or strings. `dot.ir.parse` still builds through a
+    `Document`; the event route can report diagnostics in a different order.
+    See [Graph memory, small steps and events](docs/IR_CONTROL.md).
   - **Compile-time choices.** `.capabilities.attributes = false` keeps only
     nodes, subgraphs and connections. `.indexes` adds optional lookup indexes
     for repeated queries.
   - **Limits, small steps and fixed memory.** Building the graph, expanding
-    or streaming edges, and the `With` forms of queries and attribute reads
-    count work, memory, edges and pairs against limits with finite defaults,
-    and can be cancelled. Plain accessors such as `node.attribute(key)` are
-    unmetered. Sessions run in small steps for building the graph, building
-    the edge list, streaming edges, edge and membership queries, and attribute
-    lookups. The `In` variants (`lowerCompleteIn`,
-    `materializeIn`, `edgeIteratorIn`, `attributesIn` and their sessions) use
-    caller-owned buffers instead of an allocator.
-  - 13 runnable examples, `zig build test-ir`, `zig build fuzz-ir` and
+    or streaming edges, and the `With` forms of queries and reads count work,
+    memory, edges and pairs against limits with finite defaults, and can be
+    cancelled. Plain accessors such as `node.attribute(key)` and
+    `value.read(T)` are unmetered. Sessions run in small steps for building
+    the graph, building the edge list, streaming edges, edge and membership
+    queries, attribute lookups, value and Graphviz reads, and label port
+    lookups. The `In` variants (`lowerCompleteIn`, `materializeIn`,
+    `edgeIteratorIn`, `attributesIn` and their sessions) use caller-owned
+    buffers instead of an allocator.
+  - 18 runnable examples, `zig build test-ir`, `zig build fuzz-ir` and
     `bench-ir` benchmarks.
 - **DOT events.** `dot.Profile(...).Events(Consumer)`, or
   `dot.Events(Consumer)`, sends parse events straight to your own type, so you
@@ -124,9 +86,13 @@ statements after an error, too.
   document. It works in one call, with fixed scratch (`parseIn`) and in UTF-8
   sessions. A consumer can also ask for early observations (names and
   statement starts before a statement finishes) and previews of unfinished
-  tokens, for live outlines in editors. Complete names arrive as `dot.Name`;
-  `identifier.fromName` hashes and compares them without checking the spelling
-  again. See [DOT events](docs/EVENTS.md).
+  tokens, for live outlines in editors. Opt-in delimiter events report braces
+  and brackets, including ones skipped while recovering from an error. A
+  consumer can also ask for each finished statement's source range
+  (`statement_extents`) and for how far the result covers the file
+  (`coverage`). Complete names
+  arrive as `dot.Name`; `identifier.fromName` hashes and compares them without
+  checking the spelling again. See [DOT events](docs/EVENTS.md).
 - **`string_processor`, a third module** for checking string values on their
   own: exact matches (`equals`), allowed values (`one_of`) and your own
   validators, with optional ASCII or full Unicode case-insensitive comparison,
@@ -200,13 +166,6 @@ statements after an error, too.
 - **Breaking:** new enum values. Exhaustive switches must handle the new DOT
   and markup diagnostic codes and markup detail kinds, `Feature.string_value`
   in both parsers, and markup's `ReferenceCatalog.graphviz`.
-- Error recovery resumes in more places. You can now see independent errors
-  that 0.5.0 missed, and fewer follow-on errors: `digraph { a -> { b -> } -> c; }`
-  reports one error, not two.
-- A cancellation hook may now call its own session's `cancel()`, in DOT and
-  markup sessions (and the new IR and string sessions). The session stops
-  before another work step, even if the hook then returns `false`. Any other
-  call back into the session from a hook is still not allowed.
 - **Breaking:** with UTF-16, UTF-32 or ASCII input, a cancel requested before
   parsing starts now gives the usual `cancelled` result, as UTF-8 input does,
   instead of `error.Cancelled`, which is no longer in `encoding.InputError`.
@@ -214,11 +173,15 @@ statements after an error, too.
   `.unsupported_encoding` (markup:
   `completion.unsupported_encoding`) instead of returning
   `error.UnsupportedEncoding`.
-- Linking the public scalar lexer or checked-name helpers no longer slows
-  ordinary parsing through shared scanner code generation (F5). Parser-only
-  machine code and metering/cancellation accounting are unchanged in the
-  measured Fast, Safe and Small builds. See the
-  [measurements](docs/PERFORMANCE.md#parser-recognized-names).
+- Error recovery resumes in more places. You can now see independent errors
+  that 0.5.0 missed, and fewer follow-on errors: `digraph { a -> { b -> } -> c; }`
+  reports one error, not two.
+- A cancellation hook may now call its own session's `cancel()`, in DOT and
+  markup sessions (and the new IR and string sessions). The session stops
+  before another work step, even if the hook then returns `false`. Any other
+  call back into the session from a hook is still not allowed.
+- Faster DOT comment scanning in Small builds, and a faster markup encoding
+  check on ASCII text. See [Performance](docs/PERFORMANCE.md).
 
 ### Fixed
 

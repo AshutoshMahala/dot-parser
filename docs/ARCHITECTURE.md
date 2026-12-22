@@ -50,14 +50,6 @@ The markup parser follows the same shape under `src/markup/`.
 
 > **Unreleased.** Not in 0.5.0.
 
-The optional `IR.FromEvents(Dot).parse` route uses the same event contract to
-build a complete graph without retaining a Document. It stages the active
-statement, validates committed groups and replays them through shared IR
-semantics. The ordinary Document route remains the default.
-`Observe(Consumer)` forwards selected events before their IR work, using the
-same event interface and caller-owned observer. Coverage stays in `checking`
-for both bindings; typed observer failures are captured at the callback.
-
 Building the graph from a `Document` is called *lowering* in the code and the
 API (`lowerComplete`, `loweringSession`). `src/ir.zig` defines
 `dot.ir.Lowering(config)`, which fixes the representation at compile time:
@@ -69,6 +61,12 @@ encodings are read.
   charged steps. **Fixed lowering** (`fixed_lowering.zig`, `fixed_storage.zig`)
   writes into caller-owned buffers. All three share the same rules and
   helpers.
+- **Building from events** (`IR.FromEvents(Dot)`, the `event_*.zig` files)
+  skips the `Document`. It receives the parser's events through the same
+  event contract as any other consumer, holds the statement being parsed until
+  it is finished, checks it, and then applies it with the same rules as
+  lowering. `Observe(Consumer)` passes the same events on to your own consumer.
+  `dot.ir.parse` still uses the `Document` route.
 - The graph (`topology.zig`, or `partial.zig` for unfinished files) keeps edge
   sets as compact connections. Queries such as `hasEdge` read them without
   expanding anything.
@@ -76,9 +74,12 @@ encodings are read.
   or built into an edge list (`materialized_attributes.zig`,
   `materialization_session.zig`, `fixed_materialization.zig`), optionally with
   adjacency (`adjacency*.zig`).
-- Building the graph, expanding edges and the `With` forms of queries count
-  their work and memory against the limits in `resources.zig`. Plain accessors
-  are unmetered.
+- Values are converted only when you ask (`read*.zig`, `graphviz*.zig`).
+  Labels are looked up in the results the label checker kept (`markup.zig`,
+  `label_ports.zig`); the graph layer never parses a label itself.
+- Building the graph, expanding edges and the `With` forms of queries and
+  reads count their work and memory against the limits in `resources.zig`.
+  Plain accessors are unmetered.
 
 ## Source map
 
@@ -169,7 +170,7 @@ encodings are read.
 | `graphviz_content.zig` | Graphviz's label content rules: which elements may contain which (unreleased) |
 | `graphviz_value.zig` | Graphviz attribute value and required-attribute checks (unreleased) |
 | `graphviz_entities.zig` | HTML 4 named references, for Graphviz mode (unreleased) |
-| `ports.zig` | Optional Graphviz declaration cursor, eligibility facts and borrowed table or cell views |
+| `ports.zig` | The built-in port provider: `PORT` declarations on `TABLE` and `TD`, and whether a label can be used for port lookup (`.ports = true`) |
 | `logical.zig` | Logical reader for markup text and attribute values, for string checks (unreleased) |
 | `typo.zig` | Compares closing-tag names for typo recovery |
 
@@ -199,30 +200,30 @@ encodings are read.
 | --- | --- |
 | `representation.zig` | The compile-time choices (attributes, indexes, encodings) that decide a graph's type |
 | `execution_policy.zig` | IR execution settings (metering, cancellation), using the parser's names |
-| `resources.zig` | Limits, cancellation and work and memory counting for every IR operation |
-| `parse.zig` | `parse`, `parsePartial` and `From(Dot)` share DOT admission, graph construction and temporary document cleanup |
-| `markup.zig` | Matches IR operands to retained child results by original source span, with borrowed and owned lifetimes |
+| `resources.zig` | Limits, cancellation, and work and memory counting for IR operations |
+| `parse.zig` | `parse`, `parsePartial` and `From(Dot)`: parse, check and build the graph in one call, then free the temporary document |
+| `markup.zig` | Finds the kept label result for a value's markup part (`lookupMarkup`, `bindMarkup`) |
 
 **Building the graph**
 
 | File | Purpose |
 | --- | --- |
 | `lower.zig` | Builds the graph from an accepted `Document` in one call |
-| `event_lowering.zig` | Opt-in `IR.FromEvents(Dot).parse`, policy admission, diagnostics and ownership |
-| `event_fixed.zig` | Fixed event options/results and one-shot parser binding |
-| `event_fixed_storage.zig` | Explicit event storage layout, bounds, optional partial bookkeeping and shortfalls |
-| `event_records.zig` | Private transaction records shared by allocator-backed and fixed construction |
-| `event_builder.zig` | Active-statement staging and replay through shared semantic primitives |
-| `event_observer.zig` | Optional typed forwarding, subscription filtering and observer lifecycle |
-| `event_storage.zig` | Private construction pages and checked copying into ordinary contiguous IR pools |
-| `event_validation.zig` | One-shot committed-group and source checks without a Document |
-| `event_session.zig` | Composes DOT and IR under one grant, with typed stops and ownership transfer |
-| `event_cursor.zig` | Bounded parser driver with growing or caller-owned nesting scratch |
-| `event_session_builder.zig` | Resumable staging, replay, partial coverage and publication |
-| `event_session_storage.zig` | Bounded growth and compaction of event storage |
-| `event_validation_session.zig` | Resumable duplicate/catalog and encoding checks |
-| `lowering_intern.zig`, `lowering_attribute_steps.zig` | Bounded name and attribute operations shared by both construction routes |
-| `lowering_session.zig` | Builds it in small steps |
+| `event_lowering.zig` | `IR.FromEvents(Dot)`: builds the graph from parse events in one call, without a `Document` |
+| `event_fixed.zig` | `parseIn` and `parsePartialIn`: building from events into caller-owned buffers |
+| `event_fixed_storage.zig` | Caller-owned buffers for building from events, their sizes and shortfalls |
+| `event_records.zig` | Records for the statement being parsed, shared by the growable and fixed routes |
+| `event_builder.zig` | Holds the statement being parsed, then applies it with the same rules as lowering |
+| `event_observer.zig` | `Observe(Consumer)`: passes the same events on to your own consumer |
+| `event_storage.zig` | Paged buffers for large event builds, so growing doesn't copy everything each time |
+| `event_validation.zig` | DOT checks on each finished statement and on the source, without a `Document` |
+| `event_session.zig` | `Session` and `PartialSession`: parsing, checking and building from events in small steps, under one budget |
+| `event_cursor.zig` | Drives the parser in small steps for event sessions, with growing or caller-owned nesting scratch |
+| `event_session_builder.zig` | The step-by-step version of `event_builder.zig` |
+| `event_session_storage.zig` | Grows and shrinks event-session buffers in small, charged steps |
+| `event_validation_session.zig` | The step-by-step version of `event_validation.zig` |
+| `lowering_intern.zig`, `lowering_attribute_steps.zig` | Small steps for adding names and attributes, shared by lowering sessions and event sessions |
+| `lowering_session.zig` | Builds the graph from a `Document` in small steps |
 | `lowering_primitives.zig` | Small bounded steps used by lowering sessions |
 | `lowering_types.zig` | State records shared by the direct and step-by-step builders |
 | `lowering_storage.zig` | Chooses growable or caller-owned pools at compile time |
@@ -246,16 +247,16 @@ encodings are read.
 | `attribute_session.zig` | Attribute lookup and listing in small steps |
 | `query_storage.zig` | Caller-owned scratch for edge streaming and attribute listing |
 | `values.zig` | Value views: spelling, kind, parts and joined text |
-| `read.zig` | Direct, bounded and resumable typed reads of a value view |
-| `graphviz.zig` | Opt-in Graphviz reads, numeric and enum keys, complete and partial answer types |
-| `graphviz_session.zig` | Target and numeric minimum checks, one budget for effective lookup and typed conversion |
-| `read_custom.zig` | Compile-time reader contract, scalar delivery, error precedence and bounded finalization |
-| `read_input.zig` | Original source locations and bounded steps over written values and derived ports |
-| `read_scalar.zig` | Typed conversion, error precedence and optional source locations |
-| `read_float.zig` | Decimal conversion to `f32` and `f64` with fixed storage and resumable exact rounding |
-| `read_enum.zig` | Incremental exact tag matching by direct comparison or a sorted compile-time table |
+| `read.zig` | `value.read(T)`: direct, bounded and step-by-step typed reads |
+| `read_custom.zig` | Your own value readers: checks the reader type and feeds it one character at a time |
+| `read_input.zig` | Walks a value's characters in small steps with their original positions, including ports written as `a:p` |
+| `read_scalar.zig` | Built-in conversions to integers, floats, `bool` and enums, and which error is reported first |
+| `read_float.zig` | Decimal text to `f32` and `f64`, with exact rounding that can pause |
+| `read_enum.zig` | Matches enum tag names one character at a time |
+| `graphviz.zig` | `dot.ir.graphviz`: the supported Graphviz keys, their value types and `read` |
+| `graphviz_session.zig` | Runs a Graphviz read: attribute lookup and conversion under one budget, then the minimum check |
 | `ports.zig` | `tailport` and `headport` values from written `a:p` endpoints |
-| `label_ports.zig` | Bounded lookup of effective edge ports in retained labels, including partial evidence and match streams |
+| `label_ports.zig` | Label port lookup: finds the table or cell in a kept label that declares an edge's port |
 | `port_views.zig` | Views of a written port, and Graphviz's reading of it |
 
 **Edges**
@@ -300,9 +301,11 @@ for the commands.
 - The string processor imports shared support only, never DOT or markup.
 - DOT and markup never import each other. During composition, DOT receives the
   markup and string processors as compile-time parameters from the user.
-- The graph layer (`src/ir/`) sits above DOT: it imports DOT's `Document`,
-  events, policy, validation rules and name helpers. DOT's parser, document and validation never import
-  it; only `src/root.zig` exports it.
+- The graph layer (`src/ir/`) sits above DOT. It may import any part of DOT
+  (the document, events and event drivers, scanner, policy, validation rules,
+  name helpers and label composition). Nothing in `src/dot/` imports it; only
+  `src/root.zig` exports it. It never imports `markup_parser`: label results
+  reach it through the DOT profile you bind.
 - Inside each parser, imports point one way: lexer → parser → builders and
   drivers → document → validation.
   - The lexer must not import the parser or the document.
@@ -314,14 +317,12 @@ for the commands.
 
 ## What is public
 
-During 0.x everything public may still change, but some parts are meant to
-stay internal:
+The [API stability policy](DESIGN.md#api-stability) applies from 0.6.0 to
+the Zig APIs exported by `src/root.zig` (including `dot.ir` and the DOT event
+contract), `src/markup.zig` and `src/string.zig`.
 
-- **Public:** everything exported from `src/root.zig` (including `dot.ir`),
-  `src/markup.zig` and `src/string.zig`.
-- **Internal:** the parser state machine, the document builder and its
-  storage bookkeeping. The event contract they use is public (unreleased).
-- No stable binary layout and no saved file format is promised.
+The parser state machine, document builder and storage bookkeeping stay
+internal. Their representation can change between releases.
 
 ## Tests
 

@@ -7,83 +7,24 @@ the time the file is unfinished. By default a failed parse returns no document
 at all. That's the right default for a build tool, but an editor still wants an
 outline, highlighting and errors for the part that is done.
 
-This page collects the opt-in features for that:
+This page collects the opt-in features for that. All of them are off by
+default. Their small fixed costs are listed under [memory](#memory).
 
-- [converting byte positions to editor lines and columns](#editor-position-conversion) (unreleased)
-- [seeing complete names before their statement is finished](EVENTS.md#outline-while-typing) (unreleased)
-- [observing delimiters and completed declaration ranges](EVENTS.md#delimiters-and-completed-declaration-ranges) without a tree (unreleased)
-- keeping the finished part of a DOT file, or of markup
-- keeping the trees of HTML-like labels, and checking chosen labels later
-- keeping comments
-- reading files in other encodings
-
-All of them are off by default. Their small fixed costs are listed under
-[memory](#memory).
-
-## Editor position conversion
-
-> **Unreleased.** Not in 0.5.0.
-
-Positions in the library are byte offsets into your source. Editors and
-language servers usually want a line and a column. `textPosition` converts one
-offset when you ask:
-
-```zig
-const position = try dot.location.textPosition(source, byte_offset, .{
-    .source_encoding = document.source_info.encoding,
-    .column_encoding = .utf16,
-});
-// position.line and position.character are zero-based, like LSP positions.
-```
-
-- `line` and `character` count from zero, as in the Language Server Protocol
-  (LSP).
-- `.source_encoding` is the encoding of `source`; the default is `.utf8`. For a
-  document, pass `document.source_info.encoding`.
-- `.column_encoding` chooses what a column counts, whatever the source
-  encoding: `.utf16` (the default, as in LSP) counts UTF-16 units, `.utf8`
-  counts UTF-8 bytes, and `.utf32` counts characters (Unicode scalar values).
-  None of them counts what you see on screen: a tab is one, and so is each
-  part of a combined character.
-- A BOM at the start of `source` is counted like any other character. If your
-  editor's text has no BOM, adjust for that yourself.
-- Lines end at LF, CRLF or a lone CR, as everywhere else in the library.
-- Each broken code unit (a bad byte in UTF-8, a bad 2-byte unit in UTF-16,
-  and so on, including an incomplete one at the end) counts as one replacement
-  character, U+FFFD. Your source is not changed.
-
-| Error | When |
+| You want to… | Section |
 | --- | --- |
-| `error.InvalidOffset` | The offset is past the end of `source`. |
-| `error.InvalidBoundary` | The offset is inside a character. This can happen at the end of a one-byte diagnostic on a non-ASCII character. |
-| `error.SourceTooLarge` | `source` is larger than 4 GiB. |
-| `error.PositionOverflow` | The column doesn't fit in a `u32`. |
-
-To round instead of failing on `InvalidBoundary`, pass `.boundary = .before` for
-the start of a range and `.boundary = .after` for its end; both round outwards
-to a whole character. The default, `.strict`, returns the error. Stored
-positions don't change.
-
-It allocates nothing and keeps no line index, so each call reads the source
-from the start up to the offset. It isn't metered and can't be cancelled. For
-many lookups, keep your own line index rather than converting every token on
-every keystroke. Parsing does no extra work for this. `markup.location` has the
-same function.
+| keep the finished part of a DOT file after an error | [Keep the finished part of a DOT file](#keep-the-finished-part-of-a-dot-file) |
+| show names before their statement is finished | [Show names while the user types](#show-names-while-the-user-types) (unreleased) |
+| get nodes, edges and attribute values from an unfinished file | [Partial semantic graph](#partial-semantic-graph) (unreleased) |
+| turn byte positions into editor lines and columns | [Editor position conversion](#editor-position-conversion) (unreleased) |
+| keep the finished part of markup | [Keep the finished part of markup](#keep-the-finished-part-of-markup) |
+| keep the trees of HTML-like labels | [Keep the label trees from a DOT file](#keep-the-label-trees-from-a-dot-file) |
+| check only the labels you choose | [Check chosen labels later](#check-chosen-labels-later-in-the-same-result) |
+| show comments | [Keep comments](#keep-comments) |
+| open UTF-16 files | [Files in other encodings](#files-in-other-encodings) |
 
 ## Keep the finished part of a DOT file
 
-To show names **before** their statement is finished, use
-[early events](EVENTS.md#outline-while-typing) (unreleased) instead of a
-document: set `Consumer.observations = dot.events.Observations.early`. Your
-consumer then hears about each complete name as soon as it is read, even if
-its statement never finishes, and the library builds no tree. To also see a
-name that is still being typed, use `dot.events.Observations.previews`, or
-`.all` for names, previews and delimiters. [Token previews](EVENTS.md#unfinished-token-previews) report
-the unfinished name at the end of the input or when a session pauses, and tell
-you when it is finished or rejected. A preview is only raw text; it isn't a
-checked name or part of the document.
-
-To keep the finished part as a document, turn on `retention.partial`:
+Turn on `retention.partial`:
 
 ```zig
 const Editor = dot.Profile(.{ .policy = .{
@@ -148,24 +89,26 @@ readable only once the session has finished, not while it is paused. `measure`
 still returns sizes only for a successful parse.
 
 **Cost of `scope.state()`** (unreleased). On a partial document, it reads
-through all the statements inside that scope each time you call it. Calling it for every
-scope of a deeply nested outline can take time that grows with the square of
-the size, so don't do it on every keystroke. On a complete document it is
-instant.
+through all the statements inside that scope each time you call it. Calling it
+for every scope of a deeply nested outline can take time that grows with the
+square of the size, so don't do it on every keystroke. On a complete document
+it is instant.
 
 **Complete isn't valid.** A complete document can still fail validation, and a
 partial document is never `documentValid()`. Validating a partial document
-checks only what was kept, and reports that it didn't cover everything: the
-validation result's `coverage` is `.incomplete`, with the byte offset of the
-first part that wasn't kept. `document.firstUnrepresented()` (unreleased) gives
-the same offset. `parseAndValidate`
-validates the kept part after a syntax error when collecting errors, but not
-after a stop or a fail-fast error.
+checks only what was kept, and the validation result says it didn't cover
+everything: its `coverage` is `.incomplete`, with the byte offset of the first
+part that wasn't kept. `document.firstUnrepresented()` (unreleased) gives the
+same offset. `parseAndValidate` validates the kept part after a syntax error
+when collecting errors, but not after a stop or a fail-fast error.
 
 **Graph kind.** With `validation.graph.treated_as = .auto`, `effectiveKind` is
 `null` for a partial graph until a kept edge uses `->`, because the unread part
 could still change the answer. A complete graph with no `->` is `.undigraph`.
 Graph-kind restrictions only apply once the kind is known.
+
+[partial_documents.zig](../examples/partial_documents.zig) shows an unfinished
+DOT subgraph.
 
 ### If you read the raw arrays
 
@@ -181,6 +124,86 @@ arrays can contain things the views hide:
 - an edge's `complete()` stays false until its attributes are attached
 - an unfinished subgraph record has `subtree_end == 0`. The views turn that
   into safe bounds for you.
+
+## Show names while the user types
+
+> **Unreleased.** Not in 0.5.0.
+
+A document only has statements that are finished. To show names **before**
+their statement is finished, use [early events](EVENTS.md#outline-while-typing)
+instead of a document: set `Consumer.observations = dot.events.Observations.early`.
+Your consumer then hears about each complete name as soon as it is read, even
+if its statement never finishes, and the library builds no tree.
+
+- To also see a name that is still being typed, use
+  `dot.events.Observations.previews`, or `.all` for names, previews and
+  delimiters. [Token previews](EVENTS.md#unfinished-token-previews) report the
+  unfinished name at the end of the input or when a session pauses, and tell
+  you when it is finished or rejected. A preview is only raw text; it isn't a
+  checked name or part of the document.
+- For folding and symbol ranges, events can also report each `{`, `}`, `[` and
+  `]`, and the byte range of each finished statement. See
+  [delimiters and completed declaration ranges](EVENTS.md#delimiters-and-completed-declaration-ranges).
+
+## Partial semantic graph
+
+> **Unreleased.** Not in 0.5.0.
+
+`dot.ir.parsePartial` builds the [semantic graph](IR.md#partial-graphs-for-editors)
+from a file with errors: one node per name, the edges, and each attribute's
+value. Answers that the missing text could still change come back marked as
+unknown. [partial_graph.zig](../examples/partial_graph.zig) reads the edges
+and colors kept from before and after a broken statement.
+
+## Editor position conversion
+
+> **Unreleased.** Not in 0.5.0.
+
+Positions in the library are byte offsets into your source. Editors and
+language servers usually want a line and a column. `textPosition` converts one
+offset when you ask:
+
+```zig
+const position = try dot.location.textPosition(source, byte_offset, .{
+    .source_encoding = document.source_info.encoding,
+    .column_encoding = .utf16,
+});
+// position.line and position.character are zero-based, like LSP positions.
+```
+
+- `line` and `character` count from zero, as in the Language Server Protocol
+  (LSP).
+- `.source_encoding` is the encoding of `source`; the default is `.utf8`. For a
+  document, pass `document.source_info.encoding`.
+- `.column_encoding` chooses what a column counts, whatever the source
+  encoding: `.utf16` (the default, as in LSP) counts UTF-16 units, `.utf8`
+  counts UTF-8 bytes, and `.utf32` counts characters (Unicode scalar values).
+  None of them counts what you see on screen: a tab is one, and so is each
+  part of a combined character.
+- A BOM at the start of `source` is counted like any other character. If your
+  editor's text has no BOM, adjust for that yourself.
+- Lines end at LF, CRLF or a lone CR, as everywhere else in the library.
+- Each broken code unit (a bad byte in UTF-8, a bad 2-byte unit in UTF-16,
+  and so on, including an incomplete one at the end) counts as one replacement
+  character, U+FFFD. Your source is not changed.
+
+| Error | When |
+| --- | --- |
+| `error.InvalidOffset` | The offset is past the end of `source`. |
+| `error.InvalidBoundary` | The offset is inside a character. This can happen at the end of a one-byte diagnostic on a non-ASCII character. |
+| `error.SourceTooLarge` | `source` is larger than 4 GiB. |
+| `error.PositionOverflow` | The column doesn't fit in a `u32`. |
+
+To round instead of failing on `InvalidBoundary`, pass `.boundary = .before` for
+the start of a range and `.boundary = .after` for its end; both round outwards
+to a whole character. The default, `.strict`, returns the error. Stored
+positions don't change.
+
+It allocates nothing and keeps no line index, so each call reads the source
+from the start up to the offset. It isn't metered and can't be cancelled. For
+many lookups, keep your own line index rather than converting every token on
+every keystroke. Parsing does no extra work for this. `markup.location` has the
+same function.
 
 ## Keep the finished part of markup
 
@@ -233,9 +256,6 @@ if (parsed.document) |document| {
 
 ## Keep the label trees from a DOT file
 
-If you use the graph layer, [look up the tree from a value operand](IR.md#reuse-markup-results).
-This works for inherited labels, concatenations and delayed selections.
-
 When you [check every label while parsing](LABELS.md#check-every-label-while-parsing),
 each label's tree is normally checked and then thrown away. To keep them:
 
@@ -271,10 +291,11 @@ Three separate settings:
 - Keeping trees never turns checking on. With `markup = .passthrough`, you can
   still [check chosen labels later](#check-chosen-labels-later-in-the-same-result);
   with `.none` you can't. A label checker must be bound.
-- `markupResults()` is `null` when keeping is off or no processing was requested.
-  A passthrough result starts that way until selection. Once requested, the list
-  is in source order and can be empty. Each `<...>` part of a joined value like
-  `<a> + <b>` gets its own entry.
+- `markupResults()` is `null` when keeping is off or no label was asked to be
+  checked yet. With `.passthrough`, that lasts until you
+  [choose labels](#check-chosen-labels-later-in-the-same-result). After that
+  the list is in source order and can be empty. Each `<...>` part of a joined
+  value like `<a> + <b>` gets its own entry.
 - Entries stay valid even if the DOT parse fails later, so match them to the DOT
   document by source position, not by statement.
 - A label tree's positions are relative to its own bytes (`child.input.bytes`).
@@ -309,8 +330,12 @@ still works with keeping off. Asking it to keep trees is rejected before
 parsing: `error.MarkupRetentionUnsupported` for run-time settings, or a compile
 error for compiled ones.
 
+**In the semantic graph** (unreleased), you can reach a kept tree from an
+attribute value, including an inherited label or one part of a joined value.
+See [reading graph attribute values](IR_VALUES.md).
+
 [partial_documents.zig](../examples/partial_documents.zig) shows a complete DOT
-file with a partial label, and an unfinished DOT subgraph.
+file with a partial label.
 
 ## Check chosen labels later, in the same result
 
@@ -451,9 +476,10 @@ column, use [textPosition](#editor-position-conversion) (unreleased).
   fixed buffers, count them in `statements`. If there is no room, the parse
   stops with a storage failure, rather than losing track of a gap. The
   document, node, edge and subgraph records are no bigger.
-- **Partial results make every DOT document 8 bytes larger**, even when they
-  are off, and allocator-owned results have one extra pointer. Node, edge and subgraph
-  records are unchanged.
+- **Every `Document`** has a few bytes of fields for partial results, even
+  when the option is off, and allocator-owned results have one extra pointer.
+  Node, edge and subgraph records have none. See
+  [type sizes](PERFORMANCE.md#type-sizes).
 - **Keeping label trees** holds all of them at once, instead of one reused set
   of buffers. No list is allocated while it's off, and fixed settings without it
   leave that code out.
@@ -469,7 +495,7 @@ Speed costs are in [Performance](PERFORMANCE.md#cost-of-opt-in-features).
 - Keeping markup parts after the first error that the parser recovered safely
 - Checking labels in small steps, with fixed buffers, or with one budget for
   DOT and its labels
-- Resumable sessions for UTF-16 and UTF-32 input
+- Sessions for UTF-16, UTF-32 or ASCII-only profiles
 
 See the [roadmap](ROADMAP.md).
 

@@ -1,9 +1,8 @@
-//! Public surface of the dot-parser package (milestone 1, step 8).
+//! Public API of the dot-parser package.
 //!
-//! Everything exported here is experimental `0.x` API: usable, tested, and
-//! subject to change (R-ARCH-009). The API is layered — the façade functions
-//! below are conveniences over public building blocks, never a gate in front
-//! of them (R-ARCH-006):
+//! The public Zig API is stable starting with 0.6.0 (R-ARCH-009). See the
+//! changelog for any breaking changes. The convenience functions below
+//! build on the same public components you can use directly (R-ARCH-006).
 //!
 //! - `parseBorrowed` / `parseAndValidate` / `validate` — the front door.
 //! - `Document` and friends — what linters and analyzers actually program

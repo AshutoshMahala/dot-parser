@@ -1,6 +1,6 @@
 # Errors and diagnostics
 
-Every operation tells you two things, kept separate on purpose:
+Every parse or validation call tells you two things, kept separate on purpose:
 
 1. **What happened**: a small result value, such as `result.outcome`, that
    your code can switch on.
@@ -17,6 +17,17 @@ Those are checked before parsing starts.
 Both parsers report problems this way, with the same bags, sinks, renderer and
 fixes. The examples here use DOT; for markup, write `markup.` instead of
 `dot.`. The few differences are in [the markup parser](#in-the-markup-parser).
+
+| I want to… | Read |
+| --- | --- |
+| Check a file and show its problems | [The short version](#the-short-version) |
+| Know what a result means | [DOT parse outcomes](#dot-parse-outcomes), [DOT validation results](#dot-validation-results) |
+| Stop at the first error | [Keep going, or stop at the first error](#keep-going-or-stop-at-the-first-error) |
+| Keep every finding, or handle each one myself | [Where diagnostics go](#where-diagnostics-go) |
+| Print diagnostics | [Printing diagnostics](#printing-diagnostics) |
+| Apply a suggested repair | [Suggested fixes](#suggested-fixes) |
+| Look up a code | [Error codes](#error-codes) |
+| Handle markup results | [In the markup parser](#in-the-markup-parser) |
 
 ## The short version
 
@@ -167,13 +178,16 @@ Validation follows the same setting. Warnings never trigger fail-fast.
 
 ## Order of diagnostics
 
-Diagnostics arrive in a fixed, repeatable order, but not sorted by position:
+Diagnostics arrive in a fixed, repeatable order for each step, but they are
+not sorted by position across steps:
 
 - Parse findings come first, in the order they were found.
-- Validation findings come next, in source order.
+- DOT validation findings come next, in source order.
 - With [label checking during parsing](LABELS.md#check-every-label-while-parsing),
   each label's findings arrive when the parser reaches that label, before any
   DOT validation findings.
+- Markup validation works through the markup from start to end, but reports
+  Graphviz content-placement findings after all its other findings.
 - With [string checks](STRINGS.md#attribute-processing-in-dot-and-markup)
   (unreleased), string findings come last, after DOT validation.
 
@@ -182,8 +196,8 @@ near the bottom. If you want them sorted by position, sort the bag by `span`.
 
 ## Where diagnostics go
 
-You pass a *sink* (a destination) to every operation. Bags are ready-made
-sinks:
+You pass a *sink* (a destination) to every parse and validation call. Bags are
+ready-made sinks:
 
 | Destination | Behaviour |
 | --- | --- |
@@ -445,7 +459,11 @@ Everything above applies to the markup parser too, with these differences:
 Each parser has its own list of codes. The same text can appear in both, so a
 full code includes its parser's name: `dot_parser:E.Syntax.Grammar.003` and
 `markup_parser:E.Syntax.Grammar.003` are different codes. The console renderer
-always prints the full form. Codes may change between 0.x versions.
+always prints the full form.
+
+Starting with 0.6.0, diagnostic codes and typed details are part of the
+[stable public API](DESIGN.md#api-stability). Tools should identify problems
+by code and details, not by text: the wording of a summary or hint can change.
 
 `E/W` in the tables below means the code is an error or a warning, depending on
 the severity you chose for that check.
@@ -455,7 +473,7 @@ the severity you chose for that check.
 | Code | When |
 | --- | --- |
 | `E.Syntax.Byte.003` | A byte that can't start anything in DOT, or a NUL byte inside quotes |
-| `E.Syntax.Operator.003` | A `-` that isn't `--` or `->`, such as `a - b`, `-->` or `a---b`. A number after `---` is negative, as in Graphviz: `a---1` is `a -- -1`. |
+| `E.Syntax.Operator.003` | A `-` that isn't `--` or `->`, such as `a - b`, `-->` or `a---b`. A number after `---` is negative, as in Graphviz: `a---1` is `a -- -1` (unreleased; 0.5.0 rejects it). |
 | `W.Syntax.Operator.003` | `-->`, `---` or a lone `-` accepted by the lenient setting |
 | `W.Syntax.Grammar.034` | An empty statement (`;`) accepted by the lenient setting |
 | `E.Syntax.Numeral.001` | `.` or `-.` with no digit |
@@ -498,7 +516,7 @@ The full list, with summaries and hints, is in
 | `E/W.Validation.Content.003` | In Graphviz mode, content in a place the label rules don't allow, like a `TD` outside a `TR` (unreleased) |
 | `E/W.Validation.Attribute.003` | In Graphviz mode, an attribute value that isn't allowed, or a required attribute that is missing (unreleased) |
 | `E/W.Profile.Feature.009` | Something the parser doesn't handle: `<?...?>`, `<!DOCTYPE>`, a UTF-16 or UTF-32 byte order mark in a profile that only reads UTF-8, or a string value whose rule is `.none` (unreleased) |
-| `E.Resource.Capacity.026` | A limit or fixed buffer was full |
+| `E.Resource.Capacity.026` | A limit or fixed buffer was full, or the [closing-tag search allowance](MARKUP.md#closing-tag-typo-recovery) ran out; `details` names which one |
 | `E.Resource.Memory.026` | The allocator ran out of memory |
 
 The full list is in [src/markup/diagnostic.zig](../src/markup/diagnostic.zig).

@@ -1,4 +1,4 @@
-# dot-parser
+# dot-parser  
 
 A parser for the [DOT graph language](https://graphviz.org/doc/info/lang.html),
 the text format used by Graphviz, written in Zig.
@@ -24,13 +24,14 @@ The package has three independent modules:
 On top of the parser, the optional [`dot.ir` graph layer](docs/IR.md)
 (unreleased) works out what a file means: one node per name, which subgraphs
 each node is in, and each node's and edge's attributes after defaults. Edge
-sets like `a -> { b c }` stay compact until you ask for individual edges. It
-can also work on unfinished files, in small steps, or in fixed memory.
-Ordinary parsing doesn't run it or allocate anything for it.
+sets like `a -> { b c }` stay compact until you ask for individual edges.
+When you ask, it reads an attribute value as a number, an enum or your own
+type. It can also work on unfinished files, in small steps, or in fixed
+memory. Ordinary parsing doesn't run it or allocate anything for it.
 
-> **Status: experimental (0.x).** It works and is well tested, but names may
-> still change between versions. Breaking changes are listed in the
-> [changelog](CHANGELOG.md).
+> **The public Zig API is stable starting with 0.6.0.** We expect breaking
+> changes to be rare. See [what stability covers](docs/DESIGN.md#api-stability)
+> and the [changelog](CHANGELOG.md#unreleased) for changes since 0.5.0.
 
 ```dot
 digraph Pipeline {
@@ -64,8 +65,9 @@ digraph Pipeline {
 - **Bring your own processor.** Swap in your own label checker at compile time.
   Its settings plug into the same settings system as DOT's.
 - **A graph when you want one** (unreleased). The optional
-  [graph layer](docs/IR.md) gives unique nodes, effective attributes and
-  individual edges, with limits on how much work and memory it may use.
+  [graph layer](docs/IR.md) gives unique nodes, effective attributes, typed
+  values and individual edges, with limits on how much work and memory it may
+  use.
 
 ## A quick look
 
@@ -200,10 +202,11 @@ It reports what the file says. It does not work out what the file means:
 
 You can do these on top of the parsed document. The optional
 [graph layer](docs/IR.md) (unreleased) does some of them for you, but only
-when you call it: it applies defaults, finds the unique nodes, and expands
-edge sets when you ask for edges. It still doesn't lay out graphs or interpret
-attribute values. [Why it works this way](docs/DESIGN.md) explains these
-choices.
+when you call it: it applies defaults, finds the unique nodes, expands edge
+sets when you ask for edges, and reads a value as a number, an enum or your
+own type when you ask. It still doesn't lay out graphs or fill in Graphviz's
+built-in defaults, such as a node's width. [Why it works this way](docs/DESIGN.md)
+explains these choices.
 
 ## Documentation
 
@@ -213,7 +216,9 @@ choices.
 | --- | --- |
 | [Getting started](docs/GETTING_STARTED.md) | parse your first DOT file and read the result |
 | [Reading a parsed graph](docs/READING_DOCUMENTS.md) | walk nodes, edges, attributes, ports and subgraphs as written |
-| [Semantic graph](docs/IR.md) (unreleased) | get unique nodes, effective attributes and individual edges, also for unfinished files, in small steps or in fixed memory |
+| [Semantic graph](docs/IR.md) (unreleased) | get unique nodes, subgraph membership, effective attributes and individual edges, also from unfinished files |
+| [Reading graph attribute values](docs/IR_VALUES.md) (unreleased) | read a value as a number, an enum or your own type, check Graphviz attributes such as `width` and `rankdir`, find a value's label tree or the table cell an edge's port names, or read every edge's attributes at once |
+| [Graph memory, small steps and events](docs/IR_CONTROL.md) (unreleased) | build or query the graph in caller-owned buffers or in small steps, or build it straight from parse events without keeping the document |
 | [DOT events](docs/EVENTS.md) (unreleased) | build your own index, outline or graph straight from the parse, without the library's document |
 | [Supported syntax](docs/SUPPORTED_SYNTAX.md) | check exactly which DOT input is accepted |
 | [DOT error codes](docs/ERRORS.md#dot-error-codes) | look up a DOT error or warning |
@@ -249,6 +254,7 @@ choices.
 | Guide | Read it when you want to… |
 | --- | --- |
 | [Why it works this way](docs/DESIGN.md) | understand the main design decisions |
+| [API stability](docs/DESIGN.md#api-stability) | know what you can rely on when upgrading from 0.6.0 onward |
 | [Roadmap](docs/ROADMAP.md) | see what is planned but not built yet |
 | [Performance](docs/PERFORMANCE.md) | see measured speed and memory use |
 | [Architecture](docs/ARCHITECTURE.md) | find your way around the source code |
@@ -258,7 +264,7 @@ The same index is in [docs/README.md](docs/README.md).
 ## Examples
 
 Small runnable programs in [examples/](examples/). `zig build examples` builds
-and runs all 36, and installs each one in `zig-out/bin/`.
+and runs all 41, and installs each one in `zig-out/bin/`.
 
 | Example | Shows how to… | Guide |
 | --- | --- | --- |
@@ -294,22 +300,24 @@ These use the optional [semantic graph](docs/IR.md) (`dot.ir`).
 
 | Example | Shows how to… | Guide |
 | --- | --- | --- |
-| [build_graph](examples/build_graph.zig) | parse into a graph, list its unique nodes and stream its edges | [Start here](docs/IR.md#start-here) |
-| [graph_attributes](examples/graph_attributes.zig) | read effective attributes after defaults and later updates | [Effective attributes](docs/IR.md#read-effective-attributes) |
-| [graph_values](examples/graph_values.zig) | keep a value's spelling, print its joined value, or visit each part | [Values](docs/IR.md#values-spelling-operands-and-joined-text) |
-| [custom_reader](examples/custom_reader.zig) | read a percentage from an inherited or concatenated attribute | [Custom readers](docs/IR.md#custom-value-readers) |
-| [graphviz_numeric](examples/graphviz_numeric.zig) | read effective node widths and handle invalid values | [Numeric Graphviz attributes](docs/IR.md#numeric-graphviz-attributes) |
-| [graphviz_enums](examples/graphviz_enums.zig) | read graph layout direction and inherited or overridden edge arrowheads | [Graphviz enum attributes](docs/IR.md#graphviz-enum-attributes) |
-| [materialized_attributes](examples/materialized_attributes.zig) | build all edges once, then read their attributes directly | [Materialize](docs/IR.md#read-edge-attributes-in-bulk) |
-| [graph_adjacency](examples/graph_adjacency.zig) | walk the edges at each node | [Adjacency](docs/IR.md#walk-the-edges-at-a-node) |
-| [partial_graph](examples/partial_graph.zig) | get graph facts from an unfinished file, marked known or unknown | [Partial graphs](docs/IR.md#partial-graphs-for-editors) |
-| [resumable_graph](examples/resumable_graph.zig) | build the graph from a document in small steps | [Resumable building](docs/IR.md#lower-a-document-in-small-steps) |
-| [resumable_edges](examples/resumable_edges.zig) | build the edge list in small steps | [Resumable materialization](docs/IR.md#materialize-in-small-steps) |
-| [resumable_edge_stream](examples/resumable_edge_stream.zig) | stream edges in small steps, without keeping an edge list | [Resumable streaming](docs/IR.md#stream-edges-in-small-steps) |
-| [resumable_query](examples/resumable_query.zig) | ask whether an edge exists, in small steps | [Resumable queries](docs/IR.md#edge-and-membership-queries-in-small-steps) |
-| [resumable_attributes](examples/resumable_attributes.zig) | list a strict edge's attributes in small steps | [Resumable attributes](docs/IR.md#attribute-lookups-in-small-steps) |
-| [fixed_graph](examples/fixed_graph.zig) | build the graph in caller-owned buffers, with no allocator | [Fixed storage](docs/IR.md#fixed-storage-lowering) |
-| [fixed_edge_stream](examples/fixed_edge_stream.zig) | stream edges and their attributes with caller-owned scratch | [Fixed scratch](docs/IR.md#fixed-scratch-for-streaming-and-queries) |
+| [build_graph](examples/build_graph.zig) | parse into a graph, list its unique nodes and stream its edges | [Semantic graph](docs/IR.md) |
+| [graph_attributes](examples/graph_attributes.zig) | read effective attributes after defaults and later updates | [Semantic graph](docs/IR.md) |
+| [graph_adjacency](examples/graph_adjacency.zig) | walk the edges at each node | [Semantic graph](docs/IR.md) |
+| [partial_graph](examples/partial_graph.zig) | get graph facts from an unfinished file, marked known or unknown | [Semantic graph](docs/IR.md) |
+| [graph_values](examples/graph_values.zig) | keep a value's spelling, print its joined value, or visit each part | [Attribute values](docs/IR_VALUES.md) |
+| [custom_reader](examples/custom_reader.zig) | read a percentage from an inherited or concatenated attribute with your own reader | [Attribute values](docs/IR_VALUES.md) |
+| [graphviz_numeric](examples/graphviz_numeric.zig) | read effective node widths and handle invalid values | [Attribute values](docs/IR_VALUES.md) |
+| [graphviz_enums](examples/graphviz_enums.zig) | read the graph's layout direction and each edge's arrowheads, inherited or set on the edge | [Attribute values](docs/IR_VALUES.md) |
+| [graph_markup](examples/graph_markup.zig) | visit the label tree each node inherits, without parsing the label again | [Attribute values](docs/IR_VALUES.md) |
+| [graph_label_ports](examples/graph_label_ports.zig) | find the table cell that declares an edge's port | [Attribute values](docs/IR_VALUES.md) |
+| [materialized_attributes](examples/materialized_attributes.zig) | build all edges once, then read their attributes directly | [Attribute values](docs/IR_VALUES.md) |
+| [resumable_graph](examples/resumable_graph.zig) | build the graph from a document in small steps | [Memory and small steps](docs/IR_CONTROL.md) |
+| [resumable_edges](examples/resumable_edges.zig) | build the edge list in small steps | [Memory and small steps](docs/IR_CONTROL.md) |
+| [resumable_edge_stream](examples/resumable_edge_stream.zig) | stream edges in small steps, without keeping an edge list | [Memory and small steps](docs/IR_CONTROL.md) |
+| [resumable_query](examples/resumable_query.zig) | ask whether an edge exists, in small steps | [Memory and small steps](docs/IR_CONTROL.md) |
+| [resumable_attributes](examples/resumable_attributes.zig) | list a strict edge's attributes in small steps | [Memory and small steps](docs/IR_CONTROL.md) |
+| [fixed_graph](examples/fixed_graph.zig) | build the graph from a document into caller-owned buffers | [Memory and small steps](docs/IR_CONTROL.md) |
+| [fixed_edge_stream](examples/fixed_edge_stream.zig) | stream edges and their attributes with caller-owned scratch | [Memory and small steps](docs/IR_CONTROL.md) |
 
 ## Building and testing
 

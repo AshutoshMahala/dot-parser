@@ -7,34 +7,35 @@ exist are described in their guides; the ones that are not in 0.5.0 are marked
 ## DOT
 
 - **Feeding input in pieces.** Today the whole input must be in memory before
-  parsing starts.
-- **Validation in small steps**, and validation that can be cancelled.
+  parsing starts. This applies to markup too.
+- **A total budget across calls.** Each `advance(n)` call has its own budget.
+  If you keep calling it, keep your own running total for now.
+- **Validation in small steps**, and DOT validation that can be cancelled.
+  Markup validation can already be cancelled, but isn't counted in steps.
 - **A ready-made "untrusted input" preset** for DOT, like the one markup has.
-- **Step-by-step parsing of UTF-16 and UTF-32**, and source excerpts for them
-  in boxed output. One-call parsing is available; see [encodings](#encodings).
 - **More event output.** [DOT events](EVENTS.md) (unreleased) work in one call
-  for every encoding, and in sessions for UTF-8. Still to do: sessions for
-  UTF-16 and UTF-32, validation driven by events, a document and events from
-  the same parse, label and string checks through events, and a pull-style API
-  where you ask for the next event.
+  for every encoding, and in sessions for UTF-8. Still to do: validation for
+  your own event consumers, a document and events from the same parse, label
+  and string checks through events (also when building the graph from
+  events), and a pull-style API where you ask for the next event. Sessions for
+  UTF-16 and UTF-32 are listed under [encodings](#encodings).
 
 ## Graph layer
 
 The [semantic graph](IR.md) (unreleased) already finds unique nodes and
-subgraph membership, resolves effective attributes, streams or builds edges,
-works on unfinished files, runs in small steps or in fixed memory, and has
-optional indexes and adjacency. Still to do:
+subgraph membership, resolves effective attributes, reads values as typed
+data, streams or builds edges, works on unfinished files, runs in small steps
+or in fixed memory, and can be built straight from parse events. Still to do:
 
-- **Record labels.** [Label port lookup](IR.md#resolve-label-ports) supports
-  Graphviz tables and cells. The `record` and `Mrecord` shapes still need a
-  provider for record fields.
-- **More event-based graph construction.** `IR.FromEvents(Dot).parse` and
-  `parsePartial` are available without a retained Document, with optional
-  observer forwarding, fixed storage and UTF-8/ASCII shared-budget sessions.
-  Native sessions remain.
-- **One budget for Document construction followed by lowering.** Those two
-  operations still have separate steps; event-based sessions already share a
-  grant across parsing, checking and graph construction.
+- **Record labels.** [Label port lookup](IR_VALUES.md) supports Graphviz
+  tables and cells. The `record` and `Mrecord` shapes still need a provider
+  for record fields.
+- **Building from events in small steps for UTF-16 and UTF-32.** Building
+  from events works in one call for every encoding, and in small steps for
+  UTF-8 and ASCII input.
+- **One budget for building a document and then the graph.** Today these are
+  two steps with separate budgets. Building from events already uses one
+  budget for parsing, checking and building.
 - **More in small steps:** finding a node by name (`findNode`), structured
   `tailPort()` / `headPort()` views, and formatting values.
 - **Walking the edges at a node without building the edge list first**, and
@@ -67,8 +68,9 @@ other's rules.
   run on chosen DOT and markup attributes. Still to do: one shared budget for
   DOT, its labels and its strings; string checks without a kept document, for
   example from events; string checks in DOT sessions and with fixed storage;
-  choosing per markup attribute; and suggested fixes that edit the original
-  DOT or markup text.
+  choosing per markup attribute; suggested fixes that edit the original DOT or
+  markup text; and helpers that select ranges across the parts of a joined
+  value.
 - **More of a partial markup document.** Partial DOT results (unreleased) keep
   the statements after an error; partial markup still keeps only the part
   before the first error. Keeping later markup with its gaps marked, and
@@ -88,6 +90,6 @@ One-call parsing of UTF-16 and UTF-32 is available since 0.5.0; see
 [source encodings](ENCODINGS.md). It reads the original bytes without
 converting them. Still to do:
 
-- step-by-step sessions for these encodings
+- step-by-step sessions for these encodings, for DOT, markup and DOT events
 - splitting the encoding check into small steps, so it can share a budget
 - source excerpts for them in boxed output

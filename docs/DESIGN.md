@@ -67,10 +67,11 @@ as the correct one.
 ### Bytes in, nothing else
 
 The core takes a byte slice. It doesn't open files or use the OS, threads,
-environment variables, global setup, standard output or floating point. Nothing
-in the input is ever run or fetched. The one exception is the optional
-`printDiagnostics` helper (unreleased): when you call it, it writes to
-standard error through the `Io` you pass in.
+environment variables, global setup or standard output. The parsers never use
+floating point; the graph layer produces an `f32` or `f64` only when you ask
+for one (unreleased). Nothing in the input is ever run or fetched. The one
+exception is the optional `printDiagnostics` helper (unreleased): when you
+call it, it writes to standard error through the `Io` you pass in.
 
 **Why:** the same code has to run on a microcontroller, in WebAssembly and on a
 server. How to read files, which paths are allowed and how big files may be are
@@ -168,10 +169,10 @@ A position is a byte offset and a length: 8 bytes. Line and column are
 calculated only when something is displayed. Offsets are 32-bit, which limits
 input to 4 GiB.
 
-**Why:** tracking line and column for every byte took about a fifth of the
-scanning time and made every record bigger. Most positions are never shown.
-Removing it made parsing roughly 3 to 33% faster. 32-bit offsets halve the size
-of every position, and 4 GiB is far beyond any realistic DOT file.
+**Why:** tracking line and column for every byte costs about a fifth of the
+scanning time and makes every record bigger, yet most positions are never
+shown. 32-bit offsets halve the size of every position, and 4 GiB is far
+beyond any realistic DOT file.
 
 Tags: R-MEM-008
 
@@ -282,9 +283,9 @@ the console renderer are optional. Tests check that codes are unique and
 consistent.
 
 **Why:** grouping by problem lets users filter, say, every syntax error at
-once, and moving code between files doesn't change any code. An early version
-grouped by module, which split one user-visible problem between "lexer" and
-"parser" codes. Small devices can leave out message text entirely.
+once, and moving code between files doesn't change any code. Grouping by
+module would split one user-visible problem between "lexer" and "parser"
+codes. Small devices can leave out message text entirely.
 
 Tags: R-DIAG-001, R-DIAG-004, R-DIAG-005, R-DIAG-006
 
@@ -363,18 +364,19 @@ Tags: R-MOD-010
 There are two scanners with identical results. Scalar reads one byte at a
 time. Block reads 64-byte blocks with vector instructions.
 
-**Why:** once per-byte line tracking was removed, scalar was faster on every
-ordinary input, both run to completion and at normal budgets. It also has
-smaller state and less code, and it doesn't slow down on
-targets without vector instructions, where block was about 1.9 times slower on
-wasm32. Block still wins at tiny budgets (2 to 4 times faster at one credit per
-call) and on very long names (about 2 times faster), so it stays as an option.
-Scalar is also the reference that block is tested against; that comparison
-found two block bugs before release.
+**Why:**
 
-Those timings are historical evidence for the default, not a new benchmark.
-Current, target-qualified state sizes are in
-[Performance](PERFORMANCE.md#type-sizes).
+- End to end, scalar parses ordinary input faster, both in one call and in
+  sessions with normal budgets.
+- It has smaller state and less code, and it doesn't rely on vector
+  instructions, so it doesn't slow down on targets without them, such as
+  wasm32.
+- Block is faster on long runs, such as very long names and labels, and at
+  tiny session budgets, so it stays an option.
+- Scalar is the reference that block is tested against.
+
+See [two scanners](EXECUTION.md#two-scanners) for how to choose, and
+[Performance](PERFORMANCE.md) for measurements.
 
 ### One event contract builds the document or consumer-defined output
 
@@ -414,12 +416,32 @@ pause or at the end of the input. Both are off by default.
   credits.
 - One typed `dot.events.Observations` value selects them, either one
   observation at a time or with presets such as `.previews`. It is one place,
-  shared by the library's own consumers and yours, and it replaced scattered
-  declarations without forcing every observation on together.
+  shared by the library's own consumers and yours, so each observation can be
+  turned on without the others.
 - They report only what has been read. `graph { a` gives the name `a`, but
   not a guess about what kind of statement it will become, and a preview is
   never repaired. Like a [repaired tree](#markup-recovery-never-guesses-a-tree),
   a guess could quietly differ from what the author meant.
+
+### Delimiters, statement ranges and coverage are separate choices
+
+> **Unreleased.** Not in 0.5.0.
+
+An event consumer can ask for brace and bracket events
+(`observations.delimiter`), for each finished statement's source range
+(`statement_extents`), and for how far the result covers the file
+(`coverage`). Each is off by default and independent of the others.
+
+**Why:**
+
+- Each choice changes one thing: a new kind of event, extra data on statement
+  commits, or extra data on the final result. A consumer that only folds
+  braces doesn't pay for statement tracking it didn't ask for.
+- A statement's range travels on its commit event rather than in an event of
+  its own, so it adds no callback or work credit.
+- Braces and brackets skipped while recovering from an error are still
+  reported, marked as skipped, so an editor sees the punctuation that is
+  really in a broken file.
 
 ### Names the parser recognized have their own type
 
@@ -488,14 +510,12 @@ Graphviz's tags and attributes and matches tag names ignoring ASCII case.
 - Graphviz itself treats element and attribute names as case-insensitive, so
   Graphviz mode does the same. Structural mode stays exact, because other
   dialects, like XML, are case-sensitive.
-- Other dialects choose `.structural`, and get none of Graphviz's rules. That
-  keeps the previous decision intact: only the default changed, and no dialect
-  inherits another's rules by accident.
+- Other dialects choose `.structural`, and get none of Graphviz's rules, so
+  [optional rules still never leak between dialects](#optional-rules-never-leak-between-dialects).
 - Passing the checks doesn't mean Graphviz will accept the label, and the
-  docs never present it that way. Since 0.5.0 Graphviz mode checks tag and
-  attribute names; it now also checks which elements may contain which,
-  attribute values and named references (unreleased). Some differences from
-  Graphviz remain on purpose; see
+  docs never present it that way. Graphviz mode checks tag and attribute
+  names, and (unreleased) which elements may contain which, attribute values
+  and named references. Some differences from Graphviz remain on purpose; see
   [Graphviz vocabulary](MARKUP.md#graphviz-vocabulary).
 
 ### Markup recovery never guesses a tree
@@ -584,9 +604,9 @@ the label checker reuses one set of buffers, unless label trees are kept
 (`retention.markup`); then each label has its own.
 
 **Why:** compile-time wiring lets the compiler type-check the connection and
-remove anything unused. Reusing buffers cut one test from 4,003 allocations to
-7. The trade-off is that the largest label's buffers stay alive until the
-parse ends, so peak memory can be higher.
+remove anything unused. Reusing buffers means checking many labels doesn't
+allocate again for each one. The trade-off is that the largest label's buffers
+stay alive until the parse ends, so peak memory can be higher.
 
 ### DOT decides *whether* labels are checked; the checker decides *how*
 
@@ -602,8 +622,7 @@ checking on by default, and DOT's presets don't touch `markup`.
 - Checkers you write yourself aren't forced to share the built-in parser's idea
   of a `mode`.
 - Adding a preset such as `lenient` for its syntax rules can't silently switch
-  label checking off. When an earlier version tied the two together, it did
-  exactly that.
+  label checking off, as it could if the two were tied together.
 
 ## String checks
 
@@ -653,7 +672,8 @@ at the original bytes.
 `dot.ir` turns an accepted `Document` into a graph: one node per name,
 subgraph membership, and effective attributes after DOT's default and update
 rules, with where each value came from. It is a separate step you call.
-Building it from a `Document` is called *lowering*.
+Building it from a `Document` is called *lowering*. It can also be
+[built straight from parse events](#building-from-events-is-opt-in).
 
 **Why:**
 
@@ -668,17 +688,78 @@ Building it from a `Document` is called *lowering*.
 
 ### The application chooses what an attribute means
 
-The graph resolves which value wins. A [typed read](IR.md#choosing-an-attribute-reader)
-interprets that value only when the caller asks. For example, a workflow
-tool can read `rankdir=auto` with its own `enum { auto, LR }`. The optional
-Graphviz reader rejects `auto` because it expects one of four layout
-directions. The tool can still use the original value and its source location.
+The graph works out which value wins. Converting that value into a number, an
+enum or your own type is a separate call, `value.read(T)`, made only when you
+ask. For example, a workflow tool can read `rankdir=auto` with its own
+`enum { auto, LR }`. The optional Graphviz reader, `dot.ir.graphviz.read`,
+rejects `auto` because Graphviz expects one of four layout directions. Either
+way, the original spelling and its source location stay available. See
+[reading graph attribute values](IR_VALUES.md).
 
-Keeping the choice at the call site lets applications share the same graph
-without agreeing on a vocabulary. The Graphviz helpers reuse the ordinary
-lookup and conversion code, adding target and value checks for selected
-attributes. They never change graph validity, fill in renderer defaults or
-predict whether Graphviz will render a file.
+**Why:**
+
+- Applications can share one graph without agreeing on a vocabulary. Nothing
+  is converted, cached or checked until a caller asks, so building the graph
+  never depends on how a value will later be read.
+- The built-in conversions are strict: the whole value must match, with no
+  trimming, unit suffixes or case folding. Graphviz reads each attribute in
+  its own way (for example, it reads `width="3px"` as 3), and a general reader
+  can't predict that. A strict reader gives one clear meaning, or one clear
+  error with its location.
+- The Graphviz reader is a separate, opt-in vocabulary for a few attributes.
+  It reuses the ordinary lookup and conversion and adds only checks on where
+  the key may be used and on its minimum. It never changes graph validity,
+  never fills in Graphviz's defaults, and doesn't predict whether Graphviz
+  will render a file.
+
+### Your own value readers are plain types
+
+A reader is a small struct with `feed` and `finish`. Declare it on your type
+as `Reader` to use `value.read(T)`, or pass it to `value.readAs(R)` at the
+call. The library hands it one decoded character at a time, with its position
+in the file.
+
+**Why:**
+
+- The reader is chosen at compile time, so there is no registry, profile
+  setting or run-time lookup, and a reader you don't use isn't compiled in, as
+  with [label checkers](#label-checkers-are-wired-in-at-compile-time).
+- `readAs` lets you read a type you don't own, or one type spelled in several
+  ways, without wrapping it.
+- Getting decoded characters means a reader never needs a joined copy of
+  `"5" + "0%"`, and every error can point at the exact character in the file,
+  as with [string checks](#values-are-checked-as-decoded-text-without-a-copy).
+- The library keeps control of the work. In bounded calls and sessions it
+  counts each character and each `finish` step and checks for cancellation
+  between them. A reader that asks for more `finish` steps than it declared
+  is rejected, and a reader that fails never falls back to another grammar.
+
+### The graph reuses checked labels; it never parses them
+
+`IR.From(Dot)` keeps the label results from the DOT parse next to the graph.
+A value's markup part leads to its label tree (`lookupMarkup`), and an edge's
+port leads to the table or cell that declares it (`resolveTailPort`,
+`resolveHeadPort`). Both are opt-in: keeping label trees needs
+`retention.markup`, and port lookup also needs `.ports = true` on the markup
+profile.
+
+**Why:**
+
+- One written label has one tree, even when thousands of nodes inherit it.
+  Lookup finds that tree by its position in the source. There is no second
+  tree, no decoded copy and no parsing on lookup.
+- The lookups live on the result, not on every value, so ordinary graphs,
+  value views and `dot.ir.parse` neither change nor pay anything.
+- Kept trees, and the facts port lookup needs about each label, cost memory,
+  so keeping them stays your choice.
+- The label checker decides which declarations count and how names compare;
+  the graph layer only searches, applies the compass fallback and counts the
+  work. So a [custom processor](CUSTOM_PROCESSORS.md) can supply its own
+  ports, and neither DOT nor the graph layer imports `markup_parser`.
+- When the evidence can't settle an answer, for example because a label
+  wasn't checked or failed a required check, the answer is `.unknown`, not a
+  guessed compass direction. Two declarations give `.ambiguous`, not a silent
+  first pick.
 
 ### Edge sets stay compact until you ask for edges
 
@@ -702,11 +783,11 @@ stream them (`edgeIterator`) or build the edge list (`materialize`).
 Unlike parsing, where limits are off by default, building the graph starts
 with finite limits on work, memory, nodes, edges and pairs (`dot.ir.Limits`),
 and so does every operation that takes `dot.ir.Options`: expanding or
-streaming edges, building the edge list, and the `With` forms of queries and
-attribute reads. Hitting a limit is an error; it is never reported as a smaller
-answer or as "no such edge". Plain accessors such as `node.attribute(key)` are
-deliberately unmetered and can't fail; use their `With` forms when you need a
-bound.
+streaming edges, building the edge list, and the `With` forms of queries,
+attribute lookups and value reads. Hitting a limit is an error; it is never
+reported as a smaller answer or as "no such edge". Plain accessors such as
+`node.attribute(key)` are deliberately unmetered and can't fail; use their
+`With` forms when you need a bound.
 
 **Why:** a small file can describe a huge number of edges, so the simple path,
 `dot.ir.parse` with no options, has to be bounded without extra setup. You
@@ -751,9 +832,10 @@ Attributes are on by default; indexes and adjacency are off.
 
 ### Fixed storage never falls back to the heap
 
-The `In` calls (`lowerCompleteIn`, `materializeIn`, `edgeIteratorIn`, …)
-build into caller-owned buffers. When a buffer is too small, the operation
-stops with a shortfall that names the resource. A graph or edge list that
+The `In` calls (`lowerCompleteIn`, `materializeIn`, `edgeIteratorIn`, and
+`parseIn` when building from events, …) build into caller-owned buffers. When
+a buffer is too small, the operation stops with a shortfall that names the
+resource. A graph or edge list that
 didn't fit is never published (edges already streamed stay usable), and you
 start again with more room. Sizing helpers compute safe sizes, but only when
 you call them.
@@ -774,8 +856,9 @@ you call them.
 
 ### Graph work can pause, too
 
-Building the graph, building the edge list, streaming edges, edge and
-membership queries, and attribute lookups each have a session. It runs in
+Building the graph (from a `Document` or from events), building the edge
+list, streaming edges, edge and membership queries, attribute lookups, value
+and Graphviz reads, and label port lookups each have a session. It runs in
 credit-sized steps and can be cancelled, using the same execution settings as
 parsing.
 
@@ -788,20 +871,58 @@ parsing.
   "no". Only a finished operation publishes its result.
 - Sessions may use an allocator, but they copy growing buffers in small,
   charged chunks, so one step stays small.
-- Direct calls keep their own fast path, so you pay for pausing only when you
-  use a session.
+- While metering and cancellation are off, direct calls keep their own fast
+  path, so you pay for pausing only when you ask for it.
+
+### Building from events is opt-in
+
+`IR.FromEvents(Dot)` builds the same graph types straight from parse events,
+without keeping a `Document`. `dot.ir.parse` still builds a `Document` first
+and lowers it.
+
+**Why:**
+
+- The `Document` can be a sizable share of peak memory while the graph is
+  built, especially for long, flat files. Skipping it avoids holding both.
+- It isn't better everywhere, so it isn't the default. One huge statement
+  still has to be held until it finishes, diagnostics can come in a different
+  order, and the work is counted differently.
+- An event can arrive before its statement turns out to be broken. So the
+  builder holds the current statement and applies it only once it is finished
+  and checked. Applying events at once would need a way to undo them.
+- It reuses the [event contract](#one-event-contract-builds-the-document-or-consumer-defined-output)
+  and the lowering rules: one grammar and one set of graph rules, not a second
+  graph engine. An editor can build its outline from the same parse with
+  `Observe(Consumer)`.
+- Label and string checks can't run from events yet, so the DOT profile must
+  not bind them. Skipping them silently would be worse.
 
 ## How the project is run
 
-### Small public API, no compatibility promise during 0.x
+### API stability
 
-Convenience functions sit on top of public building blocks; they never replace
-them. Internal machinery stays private until it is ready. During 0.x, old names
-are removed rather than kept as aliases, and no stable binary layout is
-promised.
+The upcoming **0.6.0** release sets the baseline for source compatibility.
+From that release onward, you should normally be able to upgrade without
+changing your Zig code. This covers the public APIs of `dot_parser` (including
+events and `dot.ir`), `markup_parser` and `string_processor`, along with their
+documented behavior.
 
-**Why:** a small surface is easier to learn and to change. While the design is
-still settling, compatibility shims would add confusion and freeze mistakes.
+We prefer additions that keep existing callers working. We expect breaking
+changes to be rare. When one is necessary, we'll mark it **Breaking** in the
+[changelog](../CHANGELOG.md) and explain how to update your code. Even adding
+an enum value can require a change if you use an exhaustive `switch`.
+
+For tools, rely on [diagnostic codes](ERRORS.md#error-codes) and typed
+details. Message wording and console formatting can change. Internal
+implementation details, binary layouts and serialized copies of in-memory
+data are outside the compatibility promise.
+
+For reproducible builds, pin a release tag and use the Zig version listed
+for that release. The development branch can change before a release.
+
+Keeping the public surface small makes that commitment easier to maintain.
+Convenience functions build on public components that callers can also use
+directly. The parser's internal machinery stays private.
 
 Tags: R-ARCH-006, R-ARCH-009
 
@@ -825,7 +946,8 @@ Tags: R-PERF-004
 
 ## Deliberately left out
 
-- Layout, rendering, and giving meaning to attribute values
+- Layout and rendering, including Graphviz's built-in defaults and its own
+  reading of attribute values
 - Full whitespace/separator retention and exact reformatting (comment retention is opt-in)
 - Threads inside the library
 - Running, including or fetching anything named in the input

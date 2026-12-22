@@ -39,7 +39,7 @@ has been discussed.
 | Execution — Q27 | Fixed bounded parsing, cancellation; markup validation cancellation | Metered/resumable validation, DOT validation cancellation, shared budgets and chunked input |
 | Encoding — Q23 | Raw units, optional scope-owned encoding validation, native UTF-16/32 readers and byte-coordinate provenance | Native sessions, metered validation and native source excerpts |
 | Graph layer — Q5/Q17/Q35 | Source-shaped syntax; Unreleased Document lowering, complete/partial event lowering with observers, UTF-8/ASCII sessions and caller-owned storage, symbolic topology, effective attributes/endpoint ports, borrowed values, bulk attribute folding, qualified partial queries/iteration/materialization, resumable operations, fixed-storage Document construction, query scratch and materialization, optional connection/scope indexes and materialized adjacency; slice-2 verification/performance pass complete | Label-port binding, markup-result association, native event sessions, consumer adapters, marshal/unmarshal and the cgraph compatibility choices listed in the public IR guide; remaining optional performance costs are recorded in the performance report |
-| Footprint/release — Q7/Q14/Q15/Q16/Q24/Q40 | Fixed storage and compile-time specialization | Board budgets, broader grammar exclusion, acceptance thresholds, stability and markup versioning |
+| Footprint/release — Q7/Q14/Q15/Q16/Q24/Q40 | Fixed storage and compile-time specialization. Public Zig API stability starts with 0.6.0 (Unreleased). | Board budgets, broader grammar exclusion, acceptance thresholds and markup versioning |
 
 Decision status and delivery status remain separate. Preserve question IDs and
 settled rationale; the historical reconciliation log records old checkpoints,
@@ -422,6 +422,13 @@ Not now. Concurrency stays external to the core (R-ARCH-008/R-CON-004);
 revisit only after profiling demonstrates value. *(Embodied: no threading
 anywhere; frozen documents are share-safe per R-CON-003.)*
 
+**Q24 — When will the first stable compatibility boundary be declared?**
+**Decided for 0.6.0 (Unreleased).** The public Zig APIs of all three modules,
+including DOT events, IR and diagnostic identities, are stable from this
+release. Breaking changes should be rare and include migration guidance.
+Internal storage layouts and binary compatibility remain outside this scope.
+See [API stability](../DESIGN.md#api-stability), R-ARCH-009 and R-DIAG-005.
+
 **Q25 — What exact deterministic ordering is promised?**
 For the current public API, statements and per-kind pools preserve source
 order, and diagnostics follow deterministic phase/emission order. DOT validation
@@ -543,7 +550,7 @@ require custom rule implementations or trait machinery.
 - Runtime overrides are partial per-operation patches. Omitted fields, including
   nested siblings, inherit the consumer's compiled baseline, not fresh library
   defaults. No override means the compiled baseline. Optional typed fields with
-  `null` meaning inherit are implemented; the experimental API can still change.
+  `null` meaning inherit are implemented.
 - Resolve the effective policy once at operation/session initialization. Settings
   stay fixed across yields and may change on reset; no mutable global policy or
   leakage between operations. Each stage consumes the settings it needs.
@@ -1296,10 +1303,10 @@ encoding tests, allocation failures, limits and cancellation. Adjacency batches
 admitted work, fixed-policy key lookup batches ordinary byte comparisons, and
 fixed scratch avoids redundant high-water writes; retained memory and state
 sizes do not grow. Ordinary consumer machine-code sections are unchanged in
-Fast/Safe/Small. The [final measurements](../PERFORMANCE.md#final-slice-2-performance-and-memory-pass-unreleased-2026-11-01)
-record remaining optional session costs, small historical mixed-consumer timing
-deltas and the existing Arena allocation-order caveat. Further tuning of those
-costs remains possible; no metering unit or cancellation guarantee is relaxed.
+Fast/Safe/Small. The [IR measurements](../PERFORMANCE.md#the-graph-ir)
+cover [session costs](../PERFORMANCE.md#resumable-sessions) and
+[lowering memory use](../PERFORMANCE.md#lowering-a-document). Further tuning
+must preserve work accounting and cancellation guarantees.
 This completes slice 2's planned delivery and verification.
 Speed builds specialize single-credit lowering resumes; larger grants share
 the existing loop and size builds retain one driver. Hashing inlines the
@@ -1450,17 +1457,10 @@ counts for a subsequent parse, not a prediction or memory limit. Their costs
 and malformed-input contracts are in the public encoding, editor, memory and
 document-reading guides.
 
-**Q24 — When will the first stable compatibility boundary be declared?**
-`v0.1.0` shipped after slice 2 (directed documents). It is a useful experimental
-release, not a source-API stability declaration. The stable boundary and its
-criteria remain open. There is no compatibility guarantee for source APIs,
-diagnostic identities, payload discriminants or retained layouts during this
-experimental phase. Obsolete entries and compatibility-only scaffolding are
-removed, including retired-API detection and compatibility-only tests. Internal
-callers and correctness tests use the current implementation; they do not justify
-retaining an old wrapper or settings schema. WDP conformance and current registry
-consistency remain required. *(Embodied: `CHANGELOG.md`,
-`build.zig.zon`, `src/root.zig`; R-ARCH-009/R-DIAG-005.)*
+**Q11 — Which observer events and verbosity levels are stable public API in
+version 1?**
+The public push-event interface (Q2) follows the stability policy starting
+with 0.6.0 (Q24). Pull events and additional verbosity levels remain open.
 
 **Q26 — Which named profiles are public conveniences?**
 **Implemented conveniences; reconciled 2026-09-22:** `dot.presets.standard`
@@ -1550,12 +1550,6 @@ Interim: `FixedDocumentStorage.byte_size`, `max_statements`, and
 and `max_nesting` now expose temporary nesting capacity and depth policy; choosing
 an actual board budget remains open.
 
-**Q11 — Which observer events and verbosity levels are stable public API in
-version 1?**
-Policy-bound sessions, progress, metering and cancellation are implemented
-(Q27/Q35). The initial public push-event interface is Unreleased (Q2); 1.0
-stability, public pull events and verbosity remain open.
-
 **Q14 — Which syntax features are compile-time selectable, and which remain
 in every parser profile?**
 Q35/Q36 implement fixed-policy specialization of supported syntax acceptance,
@@ -1583,6 +1577,9 @@ Open; nothing currently forces the choice.
 Historical checkpoints below describe their dates, including features that were
 pending then and are implemented now. Current status is given above under each
 question; these entries are not a second task list.
+
+- 0.6.0 (unreleased) — Q24 settled for all three modules, including the
+  public event API in Q11. The experimental policy applied through 0.5.0.
 
 - 2026-10-03 — Documentation consolidation: preserve Q1–Q40 and decision status,
   reconcile implemented custom bindings/integration, distinguish cancellable

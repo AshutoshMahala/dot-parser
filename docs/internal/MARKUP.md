@@ -115,8 +115,8 @@ processing was never requested. Preserve independent outer/inner completeness;
 opt-in composed child retention now owns separate buffers, while the default
 workspace path still discards child trees. No guessed delimiter or repaired tree.
 Current APIs: [markup prefixes](../MARKUP.md#partial-results-for-editors),
-[DOT prefixes](../READING_DOCUMENTS.md#partial-results-for-editors) and
-[composed retention](../LABELS.md#retaining-label-trees-for-editors).
+[partial DOT documents](../EDITORS.md#keep-the-finished-part-of-a-dot-file) and
+[composed retention](../LABELS.md#keeping-label-trees-for-editors).
 
 New dialect grammar will need its own safe synchronization boundaries, especially
 around void elements and unquoted/empty attributes. Preserve the distinction
@@ -159,8 +159,8 @@ parser/session methods. A worker may be a leaf; encoding factory hooks belong to
 the factory, and diagnostic/owning-result types remain shared across encodings.
 
 Settled selection and composition contracts are documented in
-[source encodings](../ENCODINGS.md#bom-or-explicit-byte-order) and
-[attached delayed results](../LABELS.md#attach-delayed-results).
+[source encodings](../ENCODINGS.md#how-the-reader-is-chosen-for-a-file) and
+[attached delayed results](../EDITORS.md#check-chosen-labels-later-in-the-same-result).
 
 Runtime-policy retention-off throughput and reader pull-in from generic document
 helpers require separately measured performance work; no stable-parity claim is

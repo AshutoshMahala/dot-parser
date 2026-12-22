@@ -15,9 +15,21 @@ If you don't need this, ignore this page. Sessions are compiled out of
 programs that don't use them.
 
 DOT and markup have sessions that work the same way. The examples here use DOT;
-the markup differences are in [the markup parser](#in-the-markup-parser).
-The standalone [string checker](#standalone-string-validation) also has
-sessions, with its own kind of steps.
+the markup differences are in [the markup parser](#in-the-markup-parser). The
+standalone [string checker](#standalone-string-validation) (unreleased) and the
+[semantic graph](IR_CONTROL.md) (unreleased) have sessions too, with their own
+kinds of steps.
+
+| You want to… | Section |
+| --- | --- |
+| parse with a budget per call | [The basic loop](#the-basic-loop) |
+| know what one credit pays for | [What a credit buys](#what-a-credit-buys) |
+| show progress while paused | [Checking progress](#checking-progress) |
+| stop a parse early | [Cancelling](#cancelling) |
+| check for a cancel less often | [Cancellation interval](#cancellation-interval) (unreleased) |
+| pick the right session type | [Choosing the session type](#choosing-the-session-type) |
+| know what to keep alive between calls | [Rules while a session is paused](#rules-while-a-session-is-paused) |
+| choose between the two scanners | [Two scanners](#two-scanners) |
 
 ## The basic loop
 
@@ -47,6 +59,10 @@ Sessions use [fixed buffers](MEMORY.md#option-3-fixed-buffers-no-allocator)
 only. With an allocator, growing a list could copy a lot of data in what
 should be one small step.
 
+`session.run()` finishes the rest in one go. Once finished,
+`session.result()` returns the full result. Calling `advance` again after that
+does nothing and keeps the result.
+
 The [bounded example](../examples/bounded.zig) runs this loop and shows
 cancelling.
 
@@ -70,31 +86,8 @@ A few rules make budgets predictable:
 
 Credits measure work, not time. They don't count the time spent inside your
 own callbacks (your diagnostic sink, your cancel check, your event callbacks).
-Standalone DOT and markup validation and printing diagnostics are separate
-steps and aren't metered by a parser session. The standalone string checker
-meters its own checks; see [below](#standalone-string-validation). The
-[event-based IR sessions](IR.md#pause-event-construction) share one grant across
-DOT parsing, validation and graph construction, including name resolution.
-
-## Standalone string validation
-
-> **Unreleased.** Not in 0.5.0.
-
-The `string_processor` module's `Profile` has sessions too. It uses the same
-`.policy.execution` settings (`metering`, `cancellation` and
-`cancellation_interval`, all off or `1` by default) and the same calls:
-`Session.init`, `advance`, `run`, `result`, `cancel`, `reset` and `deinit`.
-
-Unlike DOT and markup, here the checking itself runs in steps: the encoding
-check, the built-in checks and your own `State`/`step` checks all stay within
-the budget. No allocator or buffers are needed. With run-time settings,
-`advance` returns an error union and gives `error.MeteringDisabled` when
-metering is off.
-
-A string session has its own budget. It isn't counted in the budget of a DOT
-or markup session. [String sessions](STRINGS.md#metering-cancellation-and-sessions)
-explains what a credit buys there, how to write a resumable check, and how
-long the input must stay alive.
+DOT and markup validation and printing diagnostics are separate steps, and a
+parser session doesn't meter them.
 
 ## Checking progress
 
@@ -117,11 +110,6 @@ long the input must stay alive.
 The counts show progress only. If an error later throws away part of a
 statement, the counts already include it. The document itself is never
 readable before the session has finished.
-
-Once finished, `session.result()` returns the full result. Calling `advance`
-again after that does nothing and keeps the result.
-
-`session.run()` finishes the rest in one go.
 
 ## Cancelling
 
@@ -184,7 +172,7 @@ is in the middle of a step. So there are rules for what that code may do:
   return `false`. The session stops as cancelled before another work step or
   credit is spent, just as if the check had returned `true`. This works for
   DOT and markup sessions, and for
-  [IR](IR.md#small-steps-and-cancelling) and [string](STRINGS.md) sessions.
+  [semantic graph](IR_CONTROL.md) and [string](STRINGS.md) sessions.
 - No callback may call `advance`, `run`, `reset` or `deinit` on the session
   that is running.
 - Your diagnostic sink and event callbacks must not call the session at all.
@@ -251,6 +239,26 @@ var session = try Runtime.Session.init(source, .{ .document = storage.storage() 
 defer session.deinit();
 ```
 
+The default interval is `1`. A larger one isn't always faster, so measure with
+your own input; see [measuring the cost](#measuring-the-cost).
+
+## Choosing the session type
+
+| Type | Use it for |
+| --- | --- |
+| `dot.BoundedSession` | budgets, no cancel check |
+| `dot.Profile(.{ .policy = .{ .execution = .{ .metering = true, .cancellation = true } } }).Session` | budgets and a cancel check |
+| `dot.Profile(.{ .policy = .{ .execution = .{ .cancellation = true } } }).Session` | a cancel check without budgets; call `run()` |
+
+Calling `advance` on a session without metering is a compile error. With
+run-time settings, `advance` returns an error union instead, and gives
+`error.MeteringDisabled` when the call's settings turn metering off.
+
+Some profiles have no `Session`: one that checks labels during parsing, one
+with [string rules](POLICIES.md#string-rules-for-attribute-values) turned on
+(unreleased), and one whose `.source_encodings` lists any reader other than
+UTF-8 alone, including ASCII (see [source encodings](ENCODINGS.md)).
+
 ## Rules while a session is paused
 
 - Keep the source, the buffers, the bag and the cancel context alive and at
@@ -268,45 +276,30 @@ defer session.deinit();
 - Once the session has finished with a document, `session.validate(sink, .{})`
   validates it. Validation doesn't use credits. For an
   [unfinished document](EDITORS.md#keep-the-finished-part-of-a-dot-file),
-  it also reports that part of the file wasn't checked.
-
-## Choosing the session type
-
-| Type | Use it for |
-| --- | --- |
-| `dot.BoundedSession` | budgets, no cancel check |
-| `dot.Profile(.{ .policy = .{ .execution = .{ .metering = true, .cancellation = true } } }).Session` | budgets and a cancel check |
-| `dot.Profile(.{ .policy = .{ .execution = .{ .cancellation = true } } }).Session` | a cancel check without budgets; call `run()` |
-
-Calling `advance` on a session without metering is a compile error. With
-run-time settings, `advance` returns an error union instead, and gives
-`error.MeteringDisabled` when the call's settings turn metering off.
+  the validation result also says that part of the file wasn't checked.
 
 ## Two scanners
 
 The *scanner* is the part that reads raw bytes. Both parsers have two, and in
-each parser they give exactly the same results. The numbers below are for the
-DOT parser:
+each parser they give exactly the same results:
 
 - **`.scalar`** (default) reads one byte at a time. It is the faster choice for
   ordinary files, uses less memory, and works the same on every target.
-- **`.block`** reads 64 bytes at a time using vector instructions. It does
-  better when you run sessions with very small budgets (2 to 4 times faster
-  at one credit per call), or when files are mostly very long names, strings
-  or comments. It is slower on targets without vector instructions, such as
-  plain wasm32.
-
-On aarch64 macOS, scalar state is 64 bytes in `debug` and `safe` builds and
-56 bytes in `fast` and `small` builds. Block state is 152 bytes in all four. A
-[layout test](../tests/layouts.zig) checks these numbers. They can differ on
-other targets; see [type sizes](PERFORMANCE.md#type-sizes) and use `@sizeOf`
-for your own build.
+- **`.block`** reads 64 bytes at a time using vector instructions. One credit
+  can cover a whole block, so with very small budgets it needs fewer calls to
+  finish. It is also faster when files are mostly very long names, strings or
+  comments. It is slower on targets without vector instructions, such as plain
+  wasm32.
 
 ```zig
 const Parser = dot.Profile(.{ .policy = .{ .scanner = .block } });
 ```
 
-Measured numbers are in [Performance](PERFORMANCE.md).
+The DOT scanner's state is 56 to 64 bytes for `.scalar` (depending on the
+build mode) and 152 bytes for `.block`, on aarch64 macOS. A
+[layout test](../tests/layouts.zig) checks these numbers. They can differ on
+other targets; see [type sizes](PERFORMANCE.md#type-sizes) and use `@sizeOf`
+for your own build. Measured speeds are in [Performance](PERFORMANCE.md#scanners).
 
 ## In the markup parser
 
@@ -329,17 +322,35 @@ The differences:
 - The memory to pass is described in
   [the markup parser's memory](MEMORY.md#in-the-markup-parser).
 - Checking labels during DOT parsing runs to completion. A DOT profile with a
-  label processor has no `Session`. Neither has one with
-  [string rules](POLICIES.md#string-rules-for-attribute-values) turned on
-  (unreleased).
+  label processor has no `Session`.
+
+## Standalone string validation
+
+> **Unreleased.** Not in 0.5.0.
+
+The `string_processor` module's `Profile` has sessions too. It uses the same
+`.policy.execution` settings (`metering`, `cancellation` and
+`cancellation_interval`, all off or `1` by default) and the same calls:
+`Session.init`, `advance`, `run`, `result`, `cancel`, `reset` and `deinit`.
+
+Unlike DOT and markup, here the checking itself runs in steps: the encoding
+check, the built-in checks and your own `State`/`step` checks all stay within
+the budget. No allocator or buffers are needed. With run-time settings,
+`advance` returns an error union and gives `error.MeteringDisabled` when
+metering is off.
+
+A string session has its own budget. It isn't counted in the budget of a DOT
+or markup session. [String sessions](STRINGS.md#metering-cancellation-and-sessions)
+explains what a credit buys there, how to write a resumable check, and how
+long the input must stay alive.
 
 ## Measuring the cost
 
 > **Unreleased.** Not in 0.5.0.
 
-Two benchmarks compare the cost of sessions. Build them with
-`-Doptimize=fast` (or `safe`). Input and buffers are prepared before timing,
-and validation isn't timed.
+Measured numbers are in [Performance](PERFORMANCE.md#step-by-step-sessions). To
+measure on your own machine, build with `-Doptimize=fast` (or `safe`). Input
+and buffers are prepared before timing, and validation isn't timed.
 
 - `zig build bench-metering -Doptimize=fast` compares a normal parse with
   budgets of 1, 64 and 4096, cancellation intervals 1 and 64, and run-time
@@ -350,18 +361,18 @@ and validation isn't timed.
   settings, with and without metering. It reports speed, cancel-check calls,
   credits and session sizes.
 
-The default interval stays `1`. A larger one isn't always faster.
-
 ## Not available yet
 
-- Validation in steps, or cancellation during DOT validation. Markup validation
-  can already be cancelled at fixed points, but isn't metered.
+- Validation in steps for the parsers on their own. DOT validation can't be
+  cancelled either; markup validation can be cancelled at fixed points. (The
+  [semantic graph's event sessions](IR_CONTROL.md) do run DOT validation
+  within their budget.)
 - Checking HTML-like labels in steps.
 - Feeding input in pieces. The whole input must be in memory before parsing
   starts.
 - A total budget across calls. `advance(n)` limits one call. If you keep
   calling it, keep your own running total.
-- Sessions for UTF-16 and UTF-32 input.
+- Sessions for UTF-16, UTF-32 or ASCII-only profiles.
 
 See the [roadmap](ROADMAP.md).
 
@@ -371,8 +382,10 @@ See the [roadmap](ROADMAP.md).
   session
 - [policies.zig](../examples/policies.zig): a session whose scanner and checks
   are chosen at run time
-- [string_processor.zig](../examples/string_processor.zig): among other
-  string checks, a string session run in small budgets
+- [string_processor.zig](../examples/string_processor.zig) (unreleased): among
+  other string checks, a string session run in small budgets
+- [resumable_graph.zig](../examples/resumable_graph.zig) (unreleased): building
+  the semantic graph from a parsed document in small steps
 
 Run them with `zig build examples`. Each program is also installed in
 `zig-out/bin/`.

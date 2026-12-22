@@ -14,7 +14,11 @@ zig fetch --save git+https://github.com/AshutoshMahala/dot-parser#main
 This selects the development branch, which these docs follow. For the latest
 tagged release, use `#v0.5.0` with Zig 0.16.0 instead. Anything these docs
 mark as unreleased, including the move to Zig 0.17.0, isn't in that release.
-See the [changelog](../CHANGELOG.md) for breaking changes.
+
+The public API is [stable](DESIGN.md#api-stability) starting with 0.6.0. If
+you're upgrading from 0.5.0, check the
+[breaking changes](../CHANGELOG.md#unreleased) first. Once 0.6.0 is released,
+use `#v0.6.0` to pin that API.
 
 In your `build.zig`, import the `dot_parser` module into your program:
 
@@ -23,10 +27,15 @@ const dot_parser = b.dependency("dot_parser", .{ .target = target, .optimize = o
 exe.root_module.addImport("dot_parser", dot_parser.module("dot_parser"));
 ```
 
-The package also provides a second, independent module, `markup_parser`, for
-HTML-like markup. You only need it to check labels like `label=<<b>Hi</b>>`
-([Checking HTML-like labels](LABELS.md)), or to parse markup on its own
-([Parsing markup on its own](MARKUP.md)).
+The package has two more modules, imported the same way. You only need them
+for these jobs:
+
+- `markup_parser`, for HTML-like markup: to check labels like
+  `label=<<b>Hi</b>>` ([Checking HTML-like labels](LABELS.md)), or to parse
+  markup on its own ([Parsing markup on its own](MARKUP.md)).
+- `string_processor` (unreleased), to check string values against exact
+  matches, allowed lists or your own rules
+  ([Standalone string checks](STRINGS.md)).
 
 ## 2. Parse and check
 
@@ -152,20 +161,51 @@ const value = try document.decodeIdentifier(range, &buffer);
 Or write it straight to a writer, with no buffer:
 `try document.writeIdentifier(range, writer)`.
 
+## 6. Or get the graph instead of the statements
+
+> **Unreleased.** Not in 0.5.0.
+
+The document is a record of what the file says. If you want the graph it
+describes, with one node per name and edges to subgraphs expanded, ask the
+optional [semantic graph](IR.md) to build it:
+
+```zig
+var result = try dot.ir.parse(allocator, source, .{ .diagnostics = bag.sink() });
+defer result.deinit();
+const graph = result.ir() orelse return error.GraphUnavailable;
+
+// `a` and `"a"` are one node.
+var nodes = graph.nodeIterator();
+while (nodes.next()) |node| std.debug.print("node {f}\n", .{node.name()});
+
+// `a -> { b c }` gives the edges a -> b and a -> c.
+var edges = try graph.edgeIterator(.{});
+defer edges.deinit();
+while (try edges.next()) |edge|
+    std.debug.print("edge {f} {s} {f}\n", .{ edge.from().name(), edge.edge.operator.lexeme(), edge.to().name() });
+```
+
+`dot.ir.parse` parses and checks the file first, so the bag gets the same
+problems as in step 3. `ir()` is `null` when the file has errors or checking
+stopped early. Ordinary parsing never builds this graph or allocates anything
+for it.
+
 ## Where to go next
 
-- [Reading a parsed graph](READING_DOCUMENTS.md): attributes, ports,
-  subgraphs, and the edge iterator in detail.
-- [Errors and diagnostics](ERRORS.md): what each result means, and how to
-  apply suggested fixes.
-- [Memory](MEMORY.md): arenas, fixed buffers, and parsing with no allocator.
-- [Settings](POLICIES.md): lenient parsing, extra checks, and limits for
-  untrusted input.
-- [Semantic graph](IR.md) (unreleased): one node per name, edges to subgraphs
-  expanded on request, and the attribute values that defaults and later
-  statements give each node and edge.
-- [README examples table](../README.md#examples): every runnable example and
-  what it shows.
+| You want to… | Read |
+| --- | --- |
+| read attributes, ports and subgraphs as written | [Reading a parsed graph](READING_DOCUMENTS.md) |
+| get unique nodes, each node's final attributes, and individual edges | [Semantic graph](IR.md) (unreleased) |
+| understand each result, or apply suggested fixes | [Errors and diagnostics](ERRORS.md) |
+| accept common mistakes, add checks, or set limits for untrusted input | [Settings](POLICIES.md) |
+| use an arena or fixed buffers, or parse with no allocator | [Memory](MEMORY.md) |
+| check HTML-like labels | [Checking HTML-like labels](LABELS.md) |
+| keep the finished part of a file that is still being typed | [Using it in an editor](EDITORS.md) |
+| parse a little at a time, or cancel | [Parsing in small steps](EXECUTION.md) |
+| build your own output straight from the parse | [DOT events](EVENTS.md) (unreleased) |
+
+Every guide is listed in the [documentation index](README.md), and every
+runnable example in the [README examples table](../README.md#examples).
 
 ## Examples
 
@@ -175,6 +215,7 @@ Or write it straight to a writer, with no buffer:
   print every kind of statement
 - [diagnostics_demo.zig](../examples/diagnostics_demo.zig): print problems with
   the console renderer, with color when the terminal supports it
+- [identifiers.zig](../examples/identifiers.zig): spelling versus decoded value
 - [build_graph.zig](../examples/build_graph.zig) (unreleased): parse into a
   [semantic graph](IR.md), list its unique nodes and its edges, and print
   problems with `printDiagnostics`

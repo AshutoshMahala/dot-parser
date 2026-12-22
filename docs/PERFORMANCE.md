@@ -8,14 +8,14 @@ Where the numbers come from:
 
 - **0.5.0 sections.** From [Parse and validate](#parse-and-validate) to
   [DOT with label checking](#dot-with-label-checking), the numbers were
-  measured for 0.5.0 on 2026-10-12, at commit `2ea1311`, with Zig 0.16.0.
-  They haven't been re-measured as a set on `main`.
-- **Unreleased sections: development measurements.** Features added after
-  0.5.0 were measured while they were being built, at the commit named at the
-  top of each section, not at the current `main`. Later commits changed some of
-  this code, including optimizations, so these are not benchmark results for
-  the next release. Treat them as development measurements until they are
-  re-run for a release, and compare numbers within one table, not across
+  measured for the 0.5.0 release with Zig 0.16.0. They haven't been
+  re-measured as a set since.
+- **Unreleased sections: development measurements.** Everything marked
+  unreleased was measured while it was being built for 0.6.0. A line at the
+  top of each section says when, with which compiler and, where it is one
+  build, at which commit. Later changes, including optimizations, may have
+  moved these numbers, so they are development measurements, not benchmark
+  results for the 0.6.0 release. Compare numbers within one table, not across
   sections.
 - **Compiler.** `main` builds with Zig 0.17.0. Numbers from Zig 0.16.0 builds
   are not claims about Zig 0.17.0. To compare two revisions yourself, build
@@ -26,7 +26,7 @@ Where the numbers come from:
 Reading the tables:
 
 - **MB** means 1,000,000 bytes, and **MB/s** means MB per second. **KiB** means
-  1,024 bytes.
+  1,024 bytes, and **MiB** means 1,048,576 bytes.
 - A timing cell like `7.85 / 348.2` means **7.85 ms, which is 348.2 MB/s**.
   Both numbers describe the same run.
 - **Fast**, **Safe** and **Small** are optimized builds: `-Doptimize=fast`,
@@ -59,19 +59,23 @@ Measured for 0.5.0:
 - **Labels in DOT:** a file with 1,000 small labels is parsed and checked at
   about 150 MB/s, with only 7 allocations (labels in structural mode).
 
-Development measurements of unreleased features, at the commits named in each
-section (see [where the numbers come from](#performance)):
+Development measurements for 0.6.0 (unreleased; see
+[where the numbers come from](#performance)):
 
-- **Graph IR (unreleased):** building the IR for 10,000 connections took
-  1.111 ms in a Fast build. `{a b} -> {c d}` stays one connection: a
-  50,000 × 50,000 product keeps 7,848,888 bytes, not 2.5 billion edges. See
-  [the graph IR](#the-graph-ir).
-- **Strings (unreleased):** an exact check of a 19-byte UTF-8 value took
-  14.4 ns, with no heap allocation. See [standalone strings](#standalone-strings).
-- **Optional features (unreleased):** early outline events, token previews,
-  attribute string checks and IR query indexes are off by default. With them
-  off, the measured benchmark programs compiled to identical machine code.
-  What they cost when on is in
+- **DOT and markup.** Parsing and validating the same 2.7 MB DOT file took
+  5.73 ms in a Fast build and 8.82 ms in a Small build. On comment-heavy DOT,
+  Small builds reached 1,048 MB/s. In Safe builds, cancellable scalar markup
+  parsing reached 291 MB/s on CDATA. See
+  [parsing and validation in 0.6.0 development](#parsing-and-validation-in-060-development).
+- **Graph IR:** building the IR for 10,000 connections took 1.111 ms in a Fast
+  build. `{a b} -> {c d}` stays one connection: a 50,000 × 50,000 product keeps
+  7,848,888 bytes, not 2.5 billion edges. See [the graph IR](#the-graph-ir).
+- **Strings:** an exact check of a 19-byte UTF-8 value took 14.4 ns, with no
+  heap allocation. See [standalone strings](#standalone-strings).
+- **Optional features:** early outline events, token previews, attribute string
+  checks, typed and Graphviz value reads, label port lookup and IR query indexes
+  are off or unused by default. When they are off, the measured benchmark
+  programs compiled to identical machine code. What they cost when on is in
   [cost of opt-in features](#cost-of-opt-in-features).
 
 ## Parse and validate
@@ -168,8 +172,8 @@ markup growable diagnostic bags are 56 bytes instead of 48, and
 
 What adds to these sizes:
 
-- **DOT completeness metadata** makes the default fixed DOT session 40 bytes
-  bigger than in 0.4.0. Scanner sizes and per-statement records are unchanged.
+- **DOT completeness metadata** adds 40 bytes to the default fixed DOT
+  session. Scanner sizes and per-statement records don't change.
 - **Closing-tag typo recovery**, on by default, adds 8 bytes to markup sessions
   with fixed settings and 24 bytes to the run-time-settings session. With a
   fixed `closing_tag_recovery = .exact`, the default and bounded sessions are
@@ -238,8 +242,7 @@ memory isn't timed.
 
 > **Unreleased.** Not in 0.5.0.
 
-Measured with Zig 0.16.0 on 2026-10-17: markup at commit `ca71148`, DOT at
-commit `2597811`.
+Measured during 0.6.0 development (Zig 0.16.0, October 2026).
 
 The [interval benchmark](../bench/cancellation.zig) covers intervals 1, 4, 16,
 64 and 256, both parsers and both scanners, fixed and run-time settings, and
@@ -276,45 +279,9 @@ Markup timings, Fast build, scalar scanner, fixed settings, metered:
 | Markup dense | 1.567 / 191.5 | 1.403 / 213.9 |
 | Markup long text | 4.017 / 336.0 | 3.734 / 361.5 |
 
-There are no current DOT figures for intervals above 1.
-
-**What the default interval costs DOT.** Throughput at interval 1 against the
-version before intervals existed (commit `702d4ea`). The geometric mean covers
-metering on and off and six 30,000-statement inputs: dense, long text, nodes
-(`a;`), subgraph ends (`{a;}->{b;};`), ports and attributes
-(`a:p->b:q[x=1];`) and HTML-like labels passed through unchecked
-(`a[label=<<b>x</b>>];`). Dense and long text use five alternating runs, the
-others three. Higher is faster:
-
-| DOT scanner | Fast, fixed | Fast, run-time | Safe, fixed | Safe, run-time |
-| --- | ---: | ---: | ---: | ---: |
-| Scalar | -0.6% | +10.9% | +1.5% | +5.4% |
-| Block | +1.0% | -0.7% | -0.1% | -0.4% |
-
-With cancellation turned off, the same comparison averages +1.9% (Fast) and
--0.5% (Safe). Credits, check counts and session sizes match the earlier
-version exactly.
-
-Some cases are still slower (negative numbers). In the benchmark program that
-compiles all these settings together, dense run-time metered block parsing is
--6.6% (Fast) and -4.0% (Safe), and fixed unmetered scalar parsing reaches -4.5%
-(Fast) on the ports input. Programs that each compile only one setting, same
-comparison on the dense input, five alternating runs:
-
-| One-setting program | Fast | Safe |
-| --- | ---: | ---: |
-| Fixed scalar, unmetered | -3.5% | +6.6% |
-| Run-time scalar, unmetered | +8.0% | +2.2% |
-| Run-time block, unmetered | -5.0% | +0.6% |
-| Run-time block, metered | +0.1% | -1.7% |
-
-Results depend on which other settings are compiled into the same program, so
-measure your own application. The default fixed scalar loop has the same
-structure as before intervals existed, apart from moved addresses and
-error-code mapping. Run-time settings cost code: specializing their cancel
-checks adds 29.0 KiB (Fast) and 32.9 KiB (Safe) to the all-settings
-benchmark's `__TEXT`. A fixed scalar program is within 40 bytes (Fast) and 48
-bytes (Safe) of the version before intervals existed.
+There are no DOT timings for intervals above 1 yet. Results depend on which
+other settings are compiled into the same program, so measure your own
+application.
 
 Interval **1 stays the default**. Larger intervals trade responsiveness for
 fewer checks; they neither increase work budgets nor guarantee faster parsing.
@@ -597,6 +564,96 @@ The label checker's buffers can stay allocated while DOT's own buffers grow;
 `large_first` tests exactly that. After each call, the counting allocator
 confirms that everything was freed.
 
+<a id="scanner-and-validation-updates"></a>
+
+## Parsing and validation in 0.6.0 development
+
+> **Unreleased.** Not in 0.5.0.
+
+Newer numbers for the DOT and markup parsers, measured with Zig 0.17.0 while
+0.6.0 was being built. Unlike the 0.5.0 sections above, they include Small
+builds.
+
+### DOT parsing
+
+Measured during 0.6.0 development (commit `01b0a8e`, Zig 0.17.0, November 2026).
+
+The inputs are those of the 0.5.0 tables: the 2,733,345-byte file from
+[parse and validate](#parse-and-validate), 200,000 node statements in a fixed
+[session](#step-by-step-sessions) (metered sessions get 256-credit grants), and
+100,000 empty [subgraphs](#subgraphs). Five alternating runs in each build;
+each value is the median of the runs' medians. Small session runs warm up with
+40 parses, then time 15. Building the source isn't timed. Milliseconds:
+
+| Workload | Fast | Safe | Small |
+| --- | ---: | ---: | ---: |
+| Parse and validate, growing buffers | 5.73 | 6.75 | 8.82 |
+| Parse and validate, exact size hints | 4.85 | 5.33 | 7.85 |
+| Plain fixed session | 2.19 | 2.61 | 4.61 |
+| Metered fixed session | 3.60 | 3.79 | 6.49 |
+| Metered and cancellable fixed session | 4.17 | 4.33 | 7.65 |
+| 100,000 sibling subgraphs | 2.411 | 2.854 | 3.811 |
+| 100,000 nested subgraphs | 2.569 | 3.095 | 3.376 |
+
+Memory, session sizes and cancel-check counts are the same as in the 0.5.0
+tables. The document takes 6,800,000 bytes, and arena capacity is
+37,620,470 bytes with growing buffers or 8,400,148 bytes with hints. Plain
+fixed sessions are 1,120 bytes in Fast and Small and 1,128 in Safe. The
+cancellable session makes 1,400,016 cancel checks, or 1,405,484 when it is also
+metered.
+
+### Comment-heavy DOT in Small builds
+
+Measured during 0.6.0 development (commit `887bb71`, Zig 0.17.0, December 2026).
+
+A comment-heavy DOT input of 100,000 statements (8.59 MB), Small build, with
+the process order rotated between runs:
+
+| Storage | MB/s |
+| --- | ---: |
+| Growable | 1,048.2 |
+| Fixed | 1,033.5 |
+
+### Markup parsing in Safe builds
+
+Measured during 0.6.0 development (commit `680f802`, Zig 0.17.0, December 2026).
+
+Structural mode into fixed buffers, Safe build, with the 13 fixtures of
+[markup on its own](#markup-on-its-own). "Cancellable" checks a cancel callback
+that never asks to stop. Medians of five processes; the "all 13 fixtures" rows
+are geometric means across the fixtures:
+
+| Scanner | Input | MB/s |
+| --- | --- | ---: |
+| Scalar | All 13 fixtures | 724.1 |
+| Block | All 13 fixtures | 996.3 |
+| Cancellable scalar | All 13 fixtures | 246.1 |
+| Cancellable block | All 13 fixtures | 537.4 |
+| Block | `long_names`: 5,000 elements with 128-byte names | 6,524.2 |
+| Cancellable scalar | `cdata`: 1.55 MB of CDATA | 290.9 |
+
+Results vary with the other profiles compiled into the same program, so
+measure the build you ship.
+
+### Markup validation
+
+Measured during 0.6.0 development (commit `887bb71`, Zig 0.17.0, December 2026).
+
+Checks on a document that is already parsed, Fast build. The first three rows
+use the inputs of [validation on its own](#validation-on-its-own); the last is
+a valid Graphviz table with 10,000 rows, checked with the default Graphviz
+rules:
+
+| Check | Input | Fast, ms |
+| --- | --- | ---: |
+| Encoding | 0.500 MB of ASCII text in UTF-8 | 0.016 |
+| Encoding | 0.600 MB of multibyte UTF-8 | 0.550 |
+| All checks together, with run-time settings | 1.200 MB | 2.679 |
+| Default Graphviz checks | 10,000-row table | 1.604 |
+
+The UTF-8 encoding check skips plain ASCII eight bytes at a time, never past
+the end of the checked range or the next cancel check.
+
 ## Standalone strings
 
 > **Unreleased.** Not in 0.5.0.
@@ -607,14 +664,14 @@ or decodes the value into a buffer.
 
 ### Equality checks
 
-Measured with Zig 0.16.0 on 2026-10-18, at commit `608038f`, Fast build.
+Measured during 0.6.0 development (commit `608038f`, Zig 0.16.0, October 2026).
 
-[`bench/string.zig`](../bench/string.zig) (`bench-string`): each cell is the
-median of three runs; each run uses seven measured batches after two warm-ups.
-Source allocation is outside timing. Each call checks the encoding, runs the
-equality check and consumes the result with a discard sink. Profiles compile
-UTF-8, UTF-16 and UTF-32 readers, with fixed settings. Case folding is on only
-in the folding columns.
+[`bench/string.zig`](../bench/string.zig) (`bench-string`), Fast build: each
+cell is the median of three runs; each run uses seven measured batches after
+two warm-ups. Source allocation is outside timing. Each call checks the
+encoding, runs the equality check and consumes the result with a discard sink.
+Profiles compile UTF-8, UTF-16 and UTF-32 readers, with fixed settings. Case
+folding is on only in the folding columns.
 
 For the same logical value, `Straße 中文 😀`:
 
@@ -639,10 +696,6 @@ its code and timing can differ: for the 19-byte UTF-8 value it took about
 settings, callbacks and kept diagnostics depend on their configuration and
 aren't covered by this table.
 
-Later changes (commit `32ecc3d`) made the native comparison cases faster:
--4.0% (Fast), -6.1% (Safe) and -20.2% (Small) in time, as a geometric mean.
-The table above wasn't re-recorded.
-
 **Memory.** The processor and comparators make **no** heap allocations. The
 source stays borrowed, and there is no tree or decoded or folded copy. On this
 target `Result` is 24 bytes and the default diagnostic is 72 bytes; custom
@@ -652,7 +705,7 @@ per side) plus cursors, not scratch that grows with the input.
 
 ### Code size
 
-Measured with Zig 0.16.0 at commit `32ecc3d`; the predicate probe at `608038f`.
+Measured during 0.6.0 development (Zig 0.16.0, October 2026).
 
 Consumed, stripped Wasm32 `ReleaseSmall` probes, without console printing:
 
@@ -670,7 +723,7 @@ checks which probes keep the table; it doesn't check their size.
 
 ### Metering and cancellation
 
-Measured with Zig 0.16.0 on 2026-10-18 at commit `16935f8`, except where noted.
+Measured during 0.6.0 development (Zig 0.16.0, October 2026).
 
 **The default check** (encoding only; no rules, metering or cancellation) keeps
 bulk encoding validation and has no session state or counters. Time per value:
@@ -681,11 +734,10 @@ bulk encoding validation and has no session state or counters. Time per value:
 | 19-byte Unicode | 8.63 ns | 10.12 ns | — |
 | 4,200-byte ASCII | 79.78 ns | 79.74 ns | 87.19 ns |
 
-The 7- and 19-byte rows used 15 measured batches after four warm-ups. The
-4,200-byte row was measured at commit `32ecc3d`: nine batches after two
-warm-ups, one million calls per batch. With exact equality on but metering and
-cancellation off, the 4,200-byte check took 251.31 ns (Fast) and 312.18 ns
-(Safe).
+The 7- and 19-byte rows used 15 measured batches after four warm-ups; the
+4,200-byte row used nine batches after two warm-ups, one million calls per
+batch. With exact equality on but metering and cancellation off, the
+4,200-byte check took 251.31 ns (Fast) and 312.18 ns (Safe).
 
 **Sessions** ([metering and cancellation](STRINGS.md#metering-cancellation-and-sessions)) are opt-in. The
 [session benchmark](../bench/string_sessions.zig) (`bench-string-sessions`)
@@ -737,19 +789,13 @@ included in the timings but isn't charged as credits. Session size is a fixed
 payload you own, not total stack use or RSS; custom states and folding can make
 it larger. There are no processor heap allocations.
 
-Later changes (commit `32ecc3d`) made these session cases faster: -9.4%
-(Fast), -9.2% (Safe) and -13.9% (Small) in time, as a geometric mean over 84
-cases. The tables above weren't re-recorded.
-
-**Compiling many profiles together.** In a benchmark program that compiles many
-string profiles at once, single cases can move by several percent between
-builds even when the code they run is unchanged. One long Unicode-folded custom
-check moved by +59.1% in such a program while an isolated program of the same
-check had identical machine code. Measure the combination you ship.
+**Compiling many profiles together.** In a program that compiles many string
+profiles at once, single cases can move by several percent between builds
+even when the code they run is unchanged. Measure the combination you ship.
 
 ### Scanning DOT quotes, then checking the contents
 
-Measured with Zig 0.16.0 on 2026-10-18, at commit `16935f8`.
+Measured during 0.6.0 development (commit `16935f8`, Zig 0.16.0, October 2026).
 
 `zig build bench-string-passthrough -Doptimize=fast` uses the **actual DOT
 lexer** to scan one quoted name up to the end of the input, then optionally
@@ -802,8 +848,7 @@ twice. These figures can't predict whole DOT parse times.
 
 > **Unreleased.** Not in 0.5.0.
 
-Measured with Zig 0.16.0 on 2026-10-19 and 2026-10-20, at commits `b58db00`
-and `75ce950`.
+Measured during 0.6.0 development (Zig 0.16.0, October 2026).
 
 DOT and markup can [pass chosen attribute values to the string
 processor](STRINGS.md#attribute-processing-in-dot-and-markup) while parsing.
@@ -815,12 +860,10 @@ warm-ups.
 
 **With no string check selected,** including a bound string processor that only
 passes values through, the profile is the same type as the plain DOT or markup
-profile; tests check this. The `host-defaults` benchmark programs had identical
-machine code and identical sizes with and without the feature: 353,872 bytes
-(Fast), 386,784 (Safe) and 257,328 (Small). Their timing changed by +0.06%,
-+0.95% and -2.74% (geometric mean, eight fixtures), within noise. A program
-that compiles both checked and unchecked profiles has a different code layout,
-so measure your own combination, especially in Small builds.
+profile; tests check this. The `host-defaults` benchmark programs compiled to
+identical machine code with and without the feature, in Fast, Safe and Small.
+A program that compiles both checked and unchecked profiles has a different
+code layout, so measure your own combination, especially in Small builds.
 
 **With checks on,** each document has 2,000 selected `label` values and 2,000
 attributes that are left alone. The selected check verifies the logical
@@ -837,32 +880,32 @@ alternating runs:
 Checks are not free: each check can read the value again. Unchanged ASCII runs
 are checked 16 steps at a time, with the same credits, without crossing a
 budget or cancel check. References, escapes, case-folding expansions and short
-values are checked one step at a time. Short-value timings haven't been
-re-measured on the current implementation.
+values are checked one step at a time.
 
 **Memory.** Routing and the built-in checks add no heap storage and no decoded
 copy, only fixed-size state. Allocation probes gave the same number of
 allocator requests and the same requested bytes with checks off,
 pass-through only, and checks on: 3 allocations and 147,632 bytes for every
-DOT fixture, 4 and 138,228 for every markup fixture (commit `b58db00`). Bound
-equality sessions are 344 bytes for plain readers and 464 bytes for DOT and
-markup readers. This isn't a peak-stack or RSS measurement; kept diagnostics
-and your own callbacks have their own costs.
+DOT fixture, 4 and 138,228 for every markup fixture. Bound equality sessions
+are 344 bytes for plain readers and 464 bytes for DOT and markup readers. This
+isn't a peak-stack or RSS measurement; kept diagnostics and your own callbacks
+have their own costs.
 
-To compare revisions, use `zig build perf-string -- --suites host-defaults,integration`
-(see [running the benchmarks](#one-command-string-comparison)).
+To compare two revisions on your machine, use
+`zig build perf-string -- --suites host-defaults,integration` (see
+[one-command string comparison](#one-command-string-comparison)).
 
 ## Names, outline events and previews
 
 > **Unreleased.** Not in 0.5.0.
 
 Event features for tools such as editors: binding names the parser has already
-checked, and the opt-in early outline events and previews of unfinished
-tokens. See [events](EVENTS.md).
+checked, the opt-in early outline events, previews of unfinished tokens, and
+delimiter events with commit extents and coverage. See [events](EVENTS.md).
 
 ### Parser-recognized names
 
-Measured with Zig 0.16.0 on 2026-10-20, at commit `75ce950`.
+Measured during 0.6.0 development (commit `75ce950`, Zig 0.16.0, October 2026).
 
 `zig build bench-identifiers -Doptimize=fast` (and `safe` / `small`). Each
 input has 10,000 node statements and 1,000 different names. An event consumer
@@ -887,43 +930,31 @@ ordinary parsing. Both paths reserved 43,032 bytes in one allocation for the
 index and allocated nothing while parsing. A `Name` handle is 8 bytes, the same
 as a `Span`, and adds no parser, event or document storage.
 
-Since commit `c936fd1`, the checked helpers' scanner is inlined. That made
-checked hashing of long quoted names 14–20% slower per byte in Fast builds and
-about 20% faster in Small builds, so the "checked" column above is optimistic
-for long quoted names in Fast.
+#### Linking the lexer and name helpers
 
-**Linking lexer and name helpers (F5 fixed, unreleased).** Measured on
-2026-11-01, Apple M4 Pro, Zig 0.17.0: commit `08e1df2` against the working-tree
-fix. Linking the public scalar lexer or a checked-name helper previously made
-the compiler move scanner functions out of the parser's hot loop. Standalone
-callers now have a separate compile-time specialization of the same scanner
-implementation, so they no longer change the parser's inlining decisions.
+Measured during 0.6.0 development (Zig 0.17.0, November 2026).
 
-Each program links one helper, called **outside** the timed loop. The input
-contains 50,000 quoted edge statements with attributes (1,450,008 bytes).
+The public scalar lexer and the checked-name helpers use their own
+compile-time copy of the scanner, so linking them into your program doesn't
+change how the parser's own scanning code is compiled. That copy adds about
+0.7–1 KiB of machine code to programs that link the public lexer.
+
+Parse times with one helper linked and called **outside** the timed loop. The
+input contains 50,000 quoted edge statements with attributes (1,450,008 bytes).
 Times include `parseBorrowed`, allocation and teardown, but not validation or
 source construction. These are medians of three alternating process runs;
 each run takes 15 timed samples of four parses after three warm-up samples.
 
-| Build | Linked helper | Before, ms | After, ms | Less time |
-| --- | --- | ---: | ---: | ---: |
-| Fast | Public scalar lexer | 2.799 | 2.369 | 15% |
-| Safe | Public scalar lexer | 3.618 | 2.992 | 17% |
-| Small | Public scalar lexer | 4.978 | 2.963 | 40% |
-| Small | `identifier.hash` | 3.906 | 2.834 | 27% |
-| Small | `Document.hashIdentifier` | 3.812 | 2.976 | 22% |
+| Build | Linked helper | ms |
+| --- | --- | ---: |
+| Fast | Public scalar lexer | 2.369 |
+| Safe | Public scalar lexer | 2.992 |
+| Small | Public scalar lexer | 2.963 |
+| Small | `identifier.hash` | 2.834 |
+| Small | `Document.hashIdentifier` | 2.976 |
 
-**Default and execution checks:** parser-only programs compiled to identical
-machine code before and after in Fast, Safe and Small. The
-[metering benchmark](../bench/metering.zig) also compiled to identical machine
-code in all three modes. Its 288 before/after cases kept exactly the same work
-credits, cancellation-poll counts and session sizes: both DOT and markup,
-both scanners, default and run-time settings, and tiny and batched budgets.
-
-There are no added scanner fields or allocations. The mixed public-lexer
-programs add about 0.7–1 KiB of machine code; parser-only code size is unchanged.
-This fixes the cost of **linking** helpers, not the separate cost of checking
-each name's spelling described above.
+This is about linking only; checking each name's spelling has its own cost
+(the table above).
 
 Use the [linked-consumer benchmark](../bench/linking.zig) to check this on your
 compiler and machine:
@@ -934,14 +965,13 @@ zig build bench-linking -Doptimize=small
 
 Use `fast` or `safe` for the other modes. One command builds separate programs
 for parser-only, scalar and block lexers, checked identifier and document
-helpers, and trusted names. It runs them sequentially after all builds finish
-and writes CSV with timings and decimal MB/s for node and quoted-edge inputs.
-Helpers run outside timing. It compares consumers in the current tree; for a
-before/after comparison, run the same harness against both source revisions.
+helpers, and trusted names. It runs them one after another once all builds
+finish, and writes CSV with timings and decimal MB/s for node and quoted-edge
+inputs. Helpers run outside timing.
 
 ### Early outline events
 
-Measured with Zig 0.16.0 on 2026-10-20, at commit `75ce950`.
+Measured during 0.6.0 development (commit `75ce950`, Zig 0.16.0, October 2026).
 
 **Off (the default):** the [settings](../bench/policies.zig) and
 [metering](../bench/metering.zig) benchmarks compiled to identical machine
@@ -978,15 +1008,14 @@ entries costs whatever your consumer stores.
 
 ### Unfinished-token previews
 
-Measured with Zig 0.17.0 on 2026-10-20, at commit `8615e9f`. The "off" check
-was repeated at commit `cb950e9`.
+Measured during 0.6.0 development (commit `8615e9f`, Zig 0.17.0, October 2026).
 
 **Off (the default):** the settings, metering and string-integration benchmarks
 compile to identical machine code with and without previews in `fast`, `safe`
 and `small`. They cover both scanners, fixed and run-time settings, ordinary
 and fixed-buffer parsing, small and large budgets, and cancellation. The
 name-index benchmark also has identical Fast and Small code; Safe changes only
-two constants for the two new event tags.
+two constants for the two preview event tags.
 
 **On,** previews allocate nothing and copy no source. Fixed event sessions are
 16 bytes larger in a Fast build: scalar 464 (plain) and 504 (metered), block
@@ -1022,43 +1051,13 @@ pick a resume budget for your UI.
 
 ### Delimiter events, commit extents and coverage
 
-Measured on 2026-11-01 with Zig 0.17.0 on Apple M4 Pro, comparing `cac4049`
-with the slice-3a working tree. The new selections are off by default. The gate
-used identical benchmark sources, built before timing, with five alternating
-before/after runs in each build mode. Values below are medians of the runs'
-medians; source construction and compilation are outside timing.
+Measured during 0.6.0 development (commit `01b0a8e`, Zig 0.17.0, November 2026).
 
-Ordinary parsing, with no new selections, ms before → after:
-
-| Workload | Fast | Safe | Small |
-| --- | ---: | ---: | ---: |
-| Mixed parse + validate, growing pools, 2,733,345 bytes | 5.64 → 5.73 | 6.65 → 6.75 | 9.26 → 8.82 |
-| Same input, capacity hints | 4.84 → 4.85 | 5.27 → 5.33 | 8.31 → 7.85 |
-| Plain fixed session, 200,000 node statements | 2.20 → 2.19 | 2.61 → 2.61 | 4.71 → 4.61 |
-| Metered fixed session, 256-credit grants | 3.58 → 3.60 | 3.78 → 3.79 | 6.50 → 6.49 |
-| Metered + cancellable fixed session | 4.13 → 4.17 | 4.42 → 4.33 | 7.56 → 7.65 |
-| 100,000 sibling subgraphs | 2.433 → 2.411 | 3.008 → 2.854 | 3.929 → 3.811 |
-| 100,000 nested subgraphs | 2.540 → 2.569 | 3.097 → 3.095 | 3.521 → 3.376 |
-
-Small session measurements use a longer warm-up (40 parses, then 15 timed
-parses per run) because two warm-up parses gave unstable comparisons. A Small
-node-commit specialization removed a repeatable plain-session slowdown found
-during development. The payload-first commit layout also avoids a Fast
-regression from copying the enlarged commit envelope. Neither changes credit
-accounting or cancellation polling. The roughly 1–2% changes in the main
-Fast/Safe cases are within the observed run-to-run spread.
-
-The linked-lexer gate also checks ordinary parsing when public lexer helpers
-are present in the binary. Longer-warm-up follow-ups put Fast parser-only
-nodes/quoted edges at +0.05% / −0.91% and Safe with the scalar lexer linked at
-+0.21% / +1.68%. Small's corresponding short-run cases ranged from −11.7% to
-+0.2%; no default allocations or source passes were added.
-
-Default memory is unchanged. The mixed workload retains 6,800,000 bytes;
-Arena backing capacity is 37,620,470 bytes with growing pools or 8,400,148 with
-hints, before and after. Plain fixed sessions stay 1,120 bytes in Fast/Small
-and 1,128 in Safe. Cancellation poll counts are identical: 1,400,016 for the
-cancellable fixture and 1,405,484 when also metered.
+These selections are opt-in. **Off (the default):** ordinary parsing keeps the
+same memory, session sizes and cancel-check counts, with no added allocations
+or source passes; Fast and Safe timings moved by about 1–2%, within the
+run-to-run spread. The [DOT parsing](#dot-parsing) table was measured with
+them off.
 
 For the opt-in costs, run:
 
@@ -1090,23 +1089,23 @@ callbacks still have a cost, particularly when there are many attribute lists.
 Metadata costs no callbacks or credits. Each delivered delimiter adds exactly
 one dispatch credit. For the 215,009-byte attribute/subgraph fixture, callbacks
 rise from 55,002 to 95,004, and credits rise by exactly 40,002 for either
-scanner and either grant size. There is no coarsening of the scanner's credits
-or cancellation interval.
+scanner and either grant size. The scanner's credits and the cancellation
+interval stay as fine-grained as without delimiters.
 
 On this target, plain Fast scalar event sessions are 448 bytes with neither
 selection, 472 with metadata, and 488 with metadata plus delimiters. Metered
 sessions are 488 / 512 / 528 bytes; block sessions add 96 bytes to each.
-`Event` remains 116 bytes. These options add no parser allocations, source
-copies, event queue or per-nesting-frame storage; retained output belongs to
-the consumer.
+`Event` is 116 bytes. These options add no parser allocations, source copies,
+event queue or per-nesting-frame storage; what you keep belongs to your
+consumer.
 
 ## The graph IR
 
 > **Unreleased.** Not in 0.5.0.
 
-The optional [graph IR](IR.md) (`dot.ir`) is built from a parsed Document or directly from DOT events.
-Ordinary DOT parsing never runs IR code or allocates IR storage. The words used
-in this section:
+The optional [graph IR](IR.md) (`dot.ir`) is built from a parsed Document or
+directly from DOT events. Ordinary DOT parsing never runs IR code or allocates
+IR storage. The words used in this section:
 
 - **Lowering** builds the IR from a Document. The IR keeps nodes, scopes,
   attributes and connections as written: `{a b} -> {c d}` stays one connection
@@ -1122,1066 +1121,27 @@ in this section:
   [step-by-step sessions](#step-by-step-sessions). The ordinary calls without a
   session are called **direct**.
 
-**How the IR was measured.** All IR numbers come from the same Apple M4 Pro
-with Zig 0.17.0, between 2026-10-21 and 2026-11-01; each subsection names its
-commit. The IR changed a lot in that time. Except for the whole-route benchmark
-below, parsing and building the input are outside IR timing. Unless a table says otherwise, times are medians of
-process medians over several alternating process runs. **Retained** bytes are
-still held when the operation returns; **peak** bytes are the most held at
-once, including temporary scratch and old copies while lists grow. Neither
-includes the source or the Document in lowering-only tables; the whole-route
-tables explicitly include the Document. Neither is RSS. **Arena capacity** is
-the total an `ArenaAllocator` reserved; it includes unused space, can be much
-larger than the requested bytes, and doesn't move in step with them.
-
-**Not using the IR costs nothing:** when the IR was added (commit `5c36bd3`),
-the Fast machine code of `bench/identifiers.zig` (event-only parsing) and
-`examples/quick_start.zig` (parsing and validating a document) was
-byte-identical with and without it.
-
-### Typed value reads
-
-Measured on macOS arm64 with Zig 0.17.0 during development on top of
-`be03b4f`. [Typed reads](IR.md#typed-value-reads) run only when requested.
-
-**Unused feature.** Compared the same application before and after adding
-the readers. It parsed and checked 20,000 pairs of node and edge statements,
-lowered the Document and looked up `priority` on each node, reading its kind
-and raw spelling. Each row shows milliseconds before / after, medians of
-eight interleaved process runs per build, each with three warmups and 13
-timed iterations.
-
-| Mode | Parse and validate | Lower | Look up and inspect |
-| --- | ---: | ---: | ---: |
-| Fast | 2.435 / 2.431 | 3.760 / 3.733 | 0.1320 / 0.1324 |
-| Safe | 3.112 / 3.129 | 4.926 / 4.906 | 0.1978 / 0.1975 |
-| Small | 3.884 / 3.891 | 5.861 / 5.844 | 0.5614 / 0.5572 |
-
-In all three modes the stripped executables matched byte for byte up to
-the macOS code signature. IR requested bytes stayed at 5,857,584 retained
-and 5,974,744 peak. A value view stayed at 24 bytes and the graph at 488
-bytes in Fast and Small or 504 in Safe. Timing differences were under 0.8%.
-
-Adding a direct `read` to that Fast application's loop grew its machine
-code (`__TEXT,__text`) by 7,376 bytes for `u32`, 8,748 bytes for a four-tag
-enum or 8,792 bytes for a 32-tag enum, each built separately. The file
-size stayed at 305,736 bytes after alignment. These are application deltas,
-including call and error handling. Enum data outside the code section is
-excluded from the instruction counts.
-
-**Reading a selected value.** Run `zig build bench-ir-reads -Doptimize=fast`.
-Times are ns per read in Fast. The benchmark rotates the operation order,
-warms twice and takes the median of nine rounds within one process. Parsing
-and lookup are outside the timer. The session columns include creation,
-`advance` with the given grant and teardown. Owned text includes `toString`,
-`std.fmt.parseInt` or `std.meta.stringToEnum`, and freeing the bytes. The
-reference gives the same answers on these examples but accepts different
-spellings in general.
-
-| Input and type | `read` | `readWith` | Grant 1 | Grant 4096 | Owned text |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `42` as `u32` | 8.6 | 8.7 | 22.4 | 23.5 | 28.1 |
-| `"4" + "2"` as `u32` | 74.0 | 77.4 | 69.3 | 70.8 | 60.3 |
-| 4,094 zeros then `42`, quoted, as `u32` | 1,008 | 1,012 | 23,770 | 937 | 5,664 |
-| `"42x"` as `u32` | 43.5 | 44.9 | 40.1 | 41.0 | 39.7 |
-| `rectangle` in 4 tags | 22.2 | 22.7 | 80.4 | 78.6 | 28.6 |
-| `rectangle` in 32 tags | 33.8 | 33.3 | 80.5 | 89.3 | 32.1 |
-
-All typed routes used zero allocations. The metered session occupied
-200 bytes for `u32` and the larger enum, 192 for the smaller one. The
-owned route requested one allocation of 2–4,096 bytes. It was quicker
-on the short split and invalid inputs. A grant of one forces individual
-steps. Larger grants can process 16 unchanged ASCII bytes together when
-the work limit and next cancellation check allow it. The long example
-benefits particularly from checking blocks of leading zeros.
-
-**Floating-point reads.** The same command also measures `f32` and `f64`.
-These Fast timings in ns per value are medians of five process runs on
-macOS arm64 with Zig 0.17.0, with float support added to `4243078`.
-The split value is `"3.14" /* part */ + "159e-1"`. The long value is a
-quoted decimal with 4,096 bytes of contents. The owned column includes
-joining the text, calling `std.fmt.parseFloat` and freeing the buffer.
-
-| Input and type | `read` | `readWith` | Grant 1 | Grant 4096 | Owned text |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `-3.25` as `f32` | 5.7 | 5.7 | 37.0 | 26.4 | 33.6 |
-| Split as `f32` | 39.3 | 47.5 | 162.5 | 52.5 | 89.8 |
-| 4 KiB as `f32` | 125.0 | 140.0 | 12,186 | 147.8 | 3,775 |
-| `-3.25` as `f64` | 5.6 | 5.6 | 51.3 | 40.8 | 34.6 |
-| Split as `f64` | 38.5 | 47.4 | 164.7 | 54.1 | 88.1 |
-| 4 KiB as `f64` | 287.8 | 302.1 | 12,749 | 324.2 | 3,395 |
-
-The float readers used zero heap allocations. Metered sessions occupied
-352 bytes for `f32` and 944 bytes for `f64`, independent of input length.
-Grant 1 requires a call for every reader step, including each byte of the
-long value. Decimals near a rounding boundary can require additional
-[metered steps](IR.md#typed-value-reads) after the final byte.
-
-Repeating the unused-feature check above against `4243078` produced
-identical machine instructions (`__TEXT,__text`) in Fast, Safe and Small.
-Retained and peak IR bytes and both type sizes were unchanged.
-
-One existing typed read was sensitive to the benchmark build. In Fast,
-reading the four-tag enum took 23.2 → 24.8 ns in the integer and enum
-benchmark (six paired runs) and 22.7 → 22.4 ns with only that enum
-in the benchmark (14 paired runs). Adding just `ValueUnderflow` to the
-shared error set reproduced the full change's machine instructions in
-the integer and enum benchmark.
-
-**Choosing the enum matcher.** Run `zig build bench-ir-enum -Doptimize=fast`,
-or substitute `safe` or `small`. Each cell is direct / sorted ns per tag on
-already decoded bytes. Each round repeats 128 inputs (102 hits and 26 misses)
-2,048 times. The two strategies alternate order, with two warmups and nine
-measured rounds per build. Both check their answers against exact string
-comparisons.
-
-| Tags | Fast | Safe | Small |
-| ---: | ---: | ---: | ---: |
-| 2 | 2.20 / 4.48 | 2.03 / 5.43 | 2.82 / 5.13 |
-| 4 | 3.30 / 8.48 | 3.32 / 8.30 | 5.56 / 7.70 |
-| 7 | 5.80 / 7.95 | 5.38 / 9.81 | 9.24 / 8.55 |
-| 8 | 8.64 / 7.51 | 8.04 / 9.27 | 9.98 / 8.32 |
-| 16 | 18.68 / 10.01 | 17.59 / 11.70 | 19.46 / 9.90 |
-| 32 | 45.50 / 13.65 | 43.60 / 15.43 | 46.41 / 13.60 |
-| 64 | 105.48 / 16.00 | 99.68 / 19.83 | 105.91 / 17.08 |
-
-The crossover varies by build and tag spellings. The reader compares
-directly through seven tags. From eight it narrows a range in a table
-sorted at compile time. Both consume the same reader credits.
-
-### Custom value readers
-
-Run `zig build bench-ir-custom-reads -Doptimize=fast` or substitute `safe`
-or `small`. The [benchmark](../bench/ir_custom_reads.zig) counts decimal digits
-in one retained value and rejects other characters. The manual loop uses
-the same decoder and reader on these UTF-8 strings. The IR calls also handle
-other value forms, error precedence and the reader's finish bound.
-
-Measured on macOS arm64 with Zig 0.17.0 during development against
-`f7356a1`. The [two ways to select a reader](IR.md#custom-value-readers)
-produced identical machine instructions in two builds that each exercised
-direct, bounded and session calls. The digit counter's metered session used
-**192 bytes inline** and zero heap scratch. A different reader's state and
-result types can change that size.
-
-Times in **ns per value** exclude lookup and construction. Each cell is the
-median of five runs, each taking the median of nine rounds after two warmups
-and rotating the order of the operations. The split input is `"12" + "34"`.
-The long comment sits between operands. The late failure comes from a
-non-digit after 4,096 digits.
-
-| Fast input | Manual | `read` | `readAs` | `readAsWith` | Grant 1 | Grant 4096 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `1234` | 25.5 | 31.0 | 30.5 | 30.9 | 35.3 | 31.0 |
-| Split | 60.1 | 72.3 | 71.8 | 77.6 | 83.1 | 73.9 |
-| 4 KiB comment | 9,120 | 16,083 | 16,124 | 13,309 | 16,370 | 14,118 |
-| Late failure | 19,177 | 22,156 | 22,208 | 27,900 | 25,185 | 24,050 |
-
-The largest relative cost here was skipping a long comment. Those steps
-still traverse the host cursor and produce no scalar for the custom reader.
-The manual loop is specialized to written UTF-8 strings.
-
-**Impact on existing applications.** The [20,000-pair workload](#typed-value-reads)
-and a separate mixed built-in reader benchmark each produced identical
-`__TEXT,__text` and `__TEXT,__const` sections before and after adding custom
-readers in Fast, Safe and Small. Individual integer and float probes also
-matched. Isolated enum and boolean probes had the same instruction count
-and size with a different immediate error number. The enum declared an
-unused reader with 1 MiB of inline state.
-
-| Mode | Default workload, before / after (ms) | Change in built-in time |
-| --- | ---: | ---: |
-| Fast | 6.218 / 6.205 | −0.51% |
-| Safe | 7.653 / 7.611 | +0.26% |
-| Small | 9.904 / 9.816 | +0.11% |
-
-Default times are medians of eight interleaved process runs per build,
-summing the parse, lower and lookup medians within each run. IR memory
-stayed at 5,857,584 bytes retained and 5,974,744 peak. The built-in column
-uses the geometric mean of after/before ratios for 13 inputs, four call
-styles (direct, bounded and both grants) and two passes. Each pass used
-six paired runs per build. The second reversed the starting order.
-The same benchmark with a boolean case added ran on both revisions.
-Session sizes and allocation counts matched. Treat the small differences
-as timing variation.
-
-### Numeric Graphviz attributes
-
-Run `zig build bench-ir-graphviz -Doptimize=fast` with Zig 0.17.0.
-Use `safe` or `small` for the other modes. These macOS arm64 measurements
-cover the [five numeric reads](IR.md#numeric-graphviz-attributes) added
-on top of `02aa246`. The [benchmark](../bench/ir_graphviz.zig) excludes
-construction and edge selection. It includes session setup and cleanup.
-The comparison alternated the initial implementation and the optimized
-build for seven runs each. Each run took the median of nine timed rounds
-after two warmups with rotating call order. The table shows the median
-across runs. Only the “Earlier” column uses the initial implementation.
-
-**Cost when selected**, in ns per lookup and conversion. Manual uses
-`attribute`, `value().read(f64)` and a comparison. Only the Graphviz
-calls enforce one limit across both phases. `readWith` sets `max_bytes`
-to zero. There is no hook in these timings.
-
-| Mode and input | Manual | Earlier `read` | `read` | `readWith` | Grant 1 | Grant 4096 | Credits |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Fast, width 1.5 | 12.4 | 67.3 | 10.7 | 11.1 | 116.3 | 66.7 | 18 |
-| Fast, height 2 | 11.5 | 65.1 | 9.8 | 9.9 | 112.3 | 61.7 | 16 |
-| Fast, font size 12 | 11.9 | 67.0 | 10.3 | 10.7 | 126.9 | 62.0 | 20 |
-| Fast, pen width 3 | 13.1 | 68.6 | 10.8 | 10.8 | 127.9 | 66.2 | 20 |
-| Fast, split width | 28.3 | 69.8 | 37.6 | 37.1 | 128.2 | 70.1 | 22 |
-| Fast, 4 KiB comment | 954 | 994 | 968 | 968 | 28,010 | 198 | 4,125 |
-| Fast, invalid after 4,096 digits | 234 | 271 | 229 | 228 | 13,283 | 323 | 4,113 |
-| Fast, strict arrow size | 26.9 | 122.8 | 21.8 | 21.6 | 180.6 | 99.4 | 33 |
-| Fast, folded arrow size | 10.0 | 70.9 | 10.1 | 10.1 | 129.7 | 61.2 | 19 |
-| Safe, width 1.5 | 23.4 | 84.3 | 20.3 | 20.1 | 135.6 | 82.2 | 18 |
-| Small, width 1.5 | 30.2 | 115.7 | 32.8 | 33.0 | 178.2 | 140.1 | 18 |
-
-The earlier direct call drove a resumable lookup and float conversion
-through every phase. For a complete graph with no live cancellation hook,
-the direct call now uses a compile-time key hash, checks the actual name
-and passes the remaining work to the bounded `f64` reader. Split values
-still have to cross operand boundaries. Strict edges still inspect their
-contributions. Their cost depends on graph size and the available indexes.
-
-Sessions can batch an exact key match within a grant and polling interval.
-Grant 1 prevents batching. The 4 KiB comment in `"1" /* … */ + ".5"`
-crosses a 4,096-credit grant. This triggers a bounded search for the next
-comment delimiter, which is faster here than the ordinary whole-expression
-loop. Each consumed byte still costs one credit.
-
-All measured queries allocated zero bytes. With metering enabled and
-cancellation off, a complete width session occupies 992 bytes inline and a
-partial one 1,032. Lookup and conversion reuse storage. Separate complete
-attribute and `f64` sessions are 624 and 944 bytes respectively.
-
-| Stripped arm64 object, `__TEXT,__text` bytes | Width only | All five keys |
-| --- | ---: | ---: |
-| Fast | 14,876 | 21,744 |
-| Safe | 125,256 | 130,752 |
-| Small | 13,760 | 18,948 |
-
-These are whole object sections for exported `read` wrappers taking
-borrowed views. They include lookup, conversion and any safety handlers.
-The five-key probe uses four node reads and one edge read. The width-only
-objects contained none of the other four key strings.
-
-The two Graphviz implementations matched on 20,747 session traces covering
-work used on the last call, total credits, poll counts and outcomes. The
-probe varied grants from 1 to 4096 and polling intervals from 1 to 64 on
-complete and partial graphs, including both compact and folded edges.
-
-**Existing callers.** Compared the same consumers against `02aa246` in
-Fast, Safe and Small. Both `__TEXT,__text` and `__TEXT,__const` matched
-byte for byte in all 18 comparisons. The six consumers were parse-only,
-default IR, topology only, attribute sessions, built-in readers and custom
-readers. All 728 built-in session traces matched for credits, polls and
-outcomes with grants 1 and 4096 and cancellation intervals 1, 5 and 64.
-
-The following timings compare `02aa246` with the initial implementation.
-The optimized build matched the same 18 pairs of code and constant sections.
-
-| Mode | Default IR before / after (ms) | Built-in time change | Custom time change |
-| --- | ---: | ---: | ---: |
-| Fast | 6.487 / 6.494 | +0.29% | −2.14% |
-| Safe | 8.267 / 8.307 | +0.32% | −0.44% |
-| Small | 10.759 / 10.801 | +0.20% | +0.31% |
-
-The default column uses the [20,000-pair workload](#typed-value-reads)
-and eight interleaved process runs per build, taking the median of the
-summed phase medians. Retained and peak IR bytes stayed at 5,857,584 and
-5,974,744, respectively. Topology alone stayed at 3,149,060 and 3,266,220.
-The reader columns use the geometric mean of paired time ratios over
-52 built-in cases (including booleans) and 20 custom cases, excluding
-manual and owned-string baselines. Each pass took six runs per build,
-reversing the starting order on the second pass. Given identical generated
-code, these small timing differences are consistent with run-to-run noise.
-
-### Graphviz enum attributes
-
-`zig build bench-ir-graphviz -Doptimize=fast` also measures the
-[four enum reads](IR.md#graphviz-enum-attributes). These are macOS arm64
-results with Zig 0.17.0, compared with `7496775`. Each row gives the median
-of five process runs in ns per lookup and conversion. Each run uses the
-same warmup and rotating order as the numeric benchmark above. Manual
-lookup calls `attribute` followed by `value().read(T)`. The bounded call
-uses `max_bytes = 0`. The two grants include session setup and cleanup.
-
-| Mode and input | Manual | `read` | `readWith` | Grant 1 | Grant 4096 | Credits |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Fast, `rankdir=LR` | 18.1 | 13.9 | 13.5 | 114.9 | 63.2 | 19 |
-| Fast, `outputorder=edgesfirst` | 30.0 | 25.8 | 25.8 | 204.6 | 143.0 | 30 |
-| Fast, `clusterrank=local` | 22.7 | 19.0 | 18.0 | 157.9 | 90.5 | 26 |
-| Fast, strict `dir=both` | 46.6 | 37.3 | 36.6 | 205.9 | 187.7 | 38 |
-| Fast, folded `dir=both` | 23.8 | 19.3 | 19.1 | 107.6 | 79.1 | 16 |
-| Fast, folded `dir="ba" + "ck"` | 117.4 | 115.2 | 115.2 | 161.1 | 147.1 | 23 |
-| Fast, invalid `dir=BOTH` | 19.5 | 14.6 | 14.3 | 101.5 | 72.7 | 16 |
-| Safe, `rankdir=LR` | 21.7 | 15.3 | 15.5 | 130.5 | 71.0 | 19 |
-| Small, `rankdir=LR` | 52.3 | 47.5 | 47.6 | 227.5 | 167.1 | 19 |
-
-No measured read allocated memory. With metering enabled and cancellation
-off, the complete enum sessions occupied 688 bytes inline. The partial
-`rankdir` session occupied 784 bytes. Splitting a
-value adds work to decode the operands and skip the intervening syntax.
-The strict edge needs a contribution walk. The folded edge already has a
-map of winners. In Safe, strict `dir` took 61.7 ns versus 52.7 ns manually.
-
-**Existing readers.** For each mode, the comparison alternated the baseline
-numeric benchmark, the same numeric consumer with the change, and a binary
-that also reads enums. Each column below is the geometric mean of the
-time ratios across nine numeric inputs. Negative means less time.
-
-| Mode | Numeric-only `read` | Numeric-only `readWith` | `read` with enums linked | `readWith` with enums linked |
-| --- | ---: | ---: | ---: | ---: |
-| Fast | −3.4% | −5.9% | −3.4% | −5.6% |
-| Safe | −1.7% | −3.0% | −2.2% | −3.8% |
-| Small | −10.0% | −10.1% | −8.7% | −9.4% |
-
-The Small folded `arrowsize` case took 27.0 ns before, 28.1 ns in the
-numeric-only build and 28.3 ns with enums linked. In a separate Small
-consumer reading only folded `arrowsize`, seven alternating runs gave
-17.3 → 16.3 ns for the same edge and 17.0 → 16.2 ns per edge over 2,048
-edges. The difference depends on the surrounding code.
-
-Direct reads without a cancellation hook use a single remaining-work
-counter. Inlining folded lookups and Small enum reads reduced the extra
-calls the optimizer introduced when both reader families were linked.
-Calls with a hook continue to use the polling session. The numeric
-benchmark retained its credits and session sizes. All 20,747 numeric
-traces matched `7496775` for final step work, total credits, polls and
-outcomes. Across the nine numeric cases, geometric mean session times
-changed by −4.3% to +2.2% at grants 1 and 4096.
-
-The same six consumers described above produced byte-identical code and
-constant sections in all 18 comparisons against `7496775`. For a separate
-probe that called all five numeric keys, the direct wrappers' `__text`
-section shrank by 1,180 bytes in Fast, 1,244 in Safe and 488 in Small.
-The numeric session wrappers had identical code in Fast and Small and
-grew by 12 bytes in Safe.
-
-### Label port lookup
-
-Run `zig build bench-ir-label-ports -Doptimize=fast` for the current
-[port lookup](IR.md#resolve-label-ports). Use `safe` or `small` for the other
-release modes. The harness prints whole-route time including destruction,
-requested live and peak bytes, and allocation counts from an untimed run.
-Query rows exclude construction and edge selection. They report ns per
-direct lookup, credits, session bytes and allocations.
-
-Measured on macOS arm64 with Zig 0.17.0 against `c61841c`. Medians of five
-interleaved runs per build, reversing order between runs. Each construction
-case warmed for 10 ms and timed for 20 ms. Each lookup case checked the
-answer with a session, then timed batches of eight direct lookups for 25 ms.
-
-**Default path.** The same harness restricted to plain DOT, plain IR and
-retained labels without port queries produced identical `__TEXT,__text`
-instructions before and after in Fast, Safe and Small. Live and peak bytes
-and allocation counts matched on every fixture. Median times ranged from
-1.65% faster to 1.50% slower across those 21 comparisons.
-
-**Cost of enabling ports before any lookup.** The following are Fast results
-for the same binary with both profiles. The two profiles requested the same
-memory. The first three cases have 2,000 edges. The symbolic case has a
-10,000 by 10,000 product stored as one connection.
-
-| Retained label case | Ports off (µs) | Ports on (µs) | Live bytes | Peak bytes | Allocations |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| One label every 100 edges | 296.8 | 314.6 | 364,460 | 524,576 | 111 |
-| One shared label | 280.3 | 298.1 | 354,004 | 513,812 | 52 |
-| 2,000 separately written labels | 1,404.2 | 1,500.2 | 1,458,792 | 1,710,816 | 6,062 |
-| 128 nested wrappers | 23.9 | 24.0 | 9,184 | 17,896 | 30 |
-| Symbolic product | 1,155.2 | 1,219.5 | 1,623,600 | 2,381,020 | 62 |
-
-The Fast opt-in cost here ranged from 0.5% to 6.8%. Safe ranged from
-−1.2% to +3.9% and Small from −0.8% to +2.0%. Fixed-policy fragment, retained
-entry, DOT owner and IR result sizes stayed at 224 / 256 / 408 / 656 bytes
-in Fast and Small and 240 / 272 / 416 / 680 in Safe. Runtime policies can
-also keep decoding settings once per batch. No graph or edge fields were
-added.
-
-**Choosing the comparison.** For this experiment, separate builds forced
-direct comparison, always filtered by scalar count and a 64-bit hash, or
-forced equal-length hash collisions. The last column is the shipped choice.
-These are Fast medians in µs per lookup. The first seven rows scan 64 cells.
-
-| Request | Direct | Always filter | Forced collisions | Selected |
-| --- | ---: | ---: | ---: | ---: |
-| Two characters, last hit | 7.79 | 7.14 | 8.58 | 7.44 |
-| Two characters, miss | 7.79 | 7.13 | 8.65 | 7.43 |
-| 128-character common prefix, last hit | 117.61 | 78.03 | 150.78 | 73.57 |
-| Same prefix, miss | 116.39 | 76.13 | 149.15 | 72.75 |
-| Every short name matches | 7.95 | 9.05 | 8.74 | 7.56 |
-| Two quoted parts separated by a 4 KiB comment | 1,124.26 | 40.40 | 1,056.31 | 38.00 |
-| Decoded ampersand, last hit | 11.51 | 10.21 | 13.79 | 11.24 |
-| One shared declaration | 0.43 | 0.44 | 0.42 | 0.40 |
-| First edge of the symbolic product | 0.49 | 0.50 | 0.50 | 0.47 |
-
-For a short spelling, replaying the request is cheap and a second decode of
-every hit can cost more. Above eight source code units the filter avoids
-replaying long prefixes and comments on misses. This cutoff is a heuristic.
-It measures the spelling used for lookup, including quotes and intervening
-comments. Separate binaries can time the same short comparison differently.
-Every possible hash hit still requires exact comparison under the provider's
-case rule. Repeated names and collisions retain the direct scan's worst case.
-
-The common-prefix hit went from 120.48 to 80.79 µs in Safe and 173.31 to
-112.98 µs in Small. The comment case went from 1,124.86 to 42.51 µs in Safe
-and 1,628.14 to 57.95 µs in Small. In Fast, filtering reduced that query's
-work from 268,813 to 9,950 credits. All decoding and replays count toward
-the same limit.
-
-All lookups used **zero heap allocations** with `max_bytes = 0` and
-`max_pairs = 0` after obtaining the edge. The lookup session occupied
-1,128 bytes in Fast and Small and 1,136 in Safe. The stripped benchmark
-binaries with the default cases alone were 404,248 / 486,136 / 330,616
-bytes (Fast / Safe / Small). Including both profiles, query loops and
-reporting brought them to 486,336 / 568,224 / 387,376 bytes. These are
-whole harness sizes. Application size depends on which calls are linked.
-
-### Whole-route phases and the event-lowering opportunity
-
-Measured 2026-11-01 against library commit `01b0a8e`, Zig 0.17.0, Apple M4 Pro.
-This measures the **existing Document route**, not an event-lowering prototype.
-The defaults are unchanged: full IR attributes, no optional indexes, scalar
-DOT scanner, no child processors, and no metering/cancellation. Edges remain
-symbolic. The 14 synthetic M-corpus files have nominally 100,000 statements;
-six built-in cases test more difficult shapes.
-
-[`bench/ir_pipeline.zig`](../bench/ir_pipeline.zig) provides one CSV report:
-
-```sh
-zig build bench-ir-pipeline -Doptimize=fast -- --corpus /path/to/generated
-```
-
-Also run with `safe` or `small`. Without `--corpus`, it runs the six built-in
-cases only. `--case edge_chains` selects one corpus case; `--case deep_nesting`
-selects one built-in case. Corpus filenames are `<case>_M.dot`; the CSV includes
-source lengths and hashes, graph counts, every phase's time/live/peak bytes,
-allocation/growth counts, Arena capacities and the phase where each peak first
-occurred. No code in the library was changed for this measurement.
-
-**Method.** Three warm-up rounds, nine timed samples, alternating growable
-`std.heap.smp_allocator` and one shared Arena over that allocator. The backing
-allocator is deliberately the same in all build modes: `std.process.Init.gpa`
-can otherwise select SafeAllocator or libc instead. Timing has no tracking
-wrapper. Three separate untimed probes account for memory; the CSV reports
-the largest observed live peak and also the smallest, to expose variation.
-Graph capacities agree with `IR.parse`, and lowering's tracked live/peak bytes
-are checked against the IR's own counters. Cleanup must return logical live
-bytes to zero.
-
-The split route calls `parseBorrowed`, `validate`, `lowerComplete`, then releases
-the Document. Total time ends when the owning IR is available, including
-Document release but excluding IR destruction, Arena destruction, source
-generation/loading and reporting. A separately timed `IR.parse` checks the
-unsplit route: its M-corpus totals were within 2% of the split totals. Medians
-of individual phases need not add up exactly to the median total.
-
-Fast, growable storage, milliseconds:
-
-| M workload | Parse | Validate | Lower | Total, including Document release |
-| --- | ---: | ---: | ---: | ---: |
-| nodes | 2.008 | <0.001 | 5.539 | 7.563 |
-| edges | 3.789 | 0.149 | 11.186 | 15.179 |
-| edge_chains | 16.035 | 0.749 | 60.896 | 77.432 |
-| node_attrs | 11.534 | <0.001 | 16.418 | 27.978 |
-| edge_attrs | 12.739 | 0.149 | 18.098 | 31.016 |
-| attr_stmts | 6.103 | <0.001 | 7.244 | 13.365 |
-| subgraphs_flat | 3.731 | 0.038 | 6.842 | 10.629 |
-| subgraphs_nested | 5.068 | <0.001 | 6.056 | 11.154 |
-| subgraph_endpoints | 3.304 | 0.066 | 6.842 | 10.233 |
-| identifiers | 4.161 | 0.144 | 13.875 | 18.273 |
-| comments | 6.229 | 0.144 | 11.194 | 17.713 |
-| ports | 8.456 | 0.144 | 14.169 | 22.938 |
-| minified | 3.406 | 0.149 | 10.789 | 14.474 |
-| mixed | 10.054 | 0.165 | 16.460 | 26.821 |
-
-Validation uses the default checks; it is not an encoding/duplicate-attribute
-lint profile. It allocates no heap memory here. Document release takes
-0.014–0.147 ms. Lowering accounts for **54–79%** of total time: avoiding the
-Document does not remove name resolution, membership or attribute work.
-
-Memory below is **MiB (1,048,576 bytes)**. Borrowed source, stack state,
-diagnostic storage and allocator metadata/rounding are excluded. Diagnostics
-use the discard sink on accepted inputs. "Lower alone" includes IR output,
-scratch and old/new growth buffers, excluding the still-live Document.
-"Whole peak" is measured across the route, **not a sum of phase peaks**.
-
-| M workload | Document live at lowering | Parse peak | Lower alone peak | Whole peak | IR retained | Document / whole peak |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| nodes | 2.29 | 4.39 | 8.83 | 11.12 | 7.49 | 20.6% |
-| edges | 4.20 | 8.78 | 12.44 | 16.64 | 11.48 | 25.2% |
-| edge_chains | 16.40 | 31.11 | 81.24 | 97.64 | 71.32 | 16.8% |
-| node_attrs | 6.87 | 9.90 | 26.00 | 32.87 | 22.37 | 20.9% |
-| edge_attrs | 8.77 | 13.53 | 20.84 | 29.61 | 19.87 | 29.6% |
-| attr_stmts | 4.35 | 5.85 | 11.58 | 15.93 | 9.86 | 27.3% |
-| subgraphs_flat | 3.24 | 4.31 | 8.69 | 11.93 | 7.79 | 27.2% |
-| subgraphs_nested | 3.24 | 5.33 | 8.69 | 11.94 | 7.06 | 27.2% |
-| subgraph_endpoints | 4.45 | 6.90 | 10.22 | 14.68 | 9.61 | 30.3% |
-| identifiers | 4.20 | 8.78 | 16.61 | 20.81 | 14.97 | 20.2% |
-| comments | 4.20 | 8.78 | 12.44 | 16.64 | 11.48 | 25.2% |
-| ports | 9.54 | 15.89 | 20.42 | 29.96 | 18.78 | 31.8% |
-| minified | 4.20 | 8.78 | 12.44 | 16.64 | 11.48 | 25.2% |
-| mixed | 6.34 | 8.78 | 18.08 | 24.42 | 17.45 | 25.9% |
-
-All 14 reach their live peak **during lowering**. Document used payload equals
-live requested capacity at that boundary: these complete Documents have no
-remaining requested spare capacity. Earlier growth still costs time and peak
-memory. For example, edge chains make 62 parse allocations and 54 lowering
-allocations; confirmed allocate/copy/free growth pairs reach 25.76 MiB and
-34.33 MiB respectively. Those are individual old+new pairs, not additional
-bytes to add to the peaks above. The CSV also distinguishes successful remaps
-and in-place resizes from fresh allocations.
-
-The tracker forwards allocator calls unchanged. A backing allocator can copy
-inside a successful moving `remap`, where its instantaneous overlap is hidden.
-The report therefore also includes a conservative peak bound using old+new
-requested sizes for such calls. That bound equals the observed whole peak for
-every case in this same-allocator run; it is not a claim about process RSS.
-
-Adversarial shapes, Fast/growable; times are parse / validate / lower in ms:
-
-| Shape | Phase times | Document MiB | Parse peak MiB | Whole peak MiB / phase | IR retained MiB |
-| --- | ---: | ---: | ---: | --- | ---: |
-| 50,000 nested scopes around one node | 2.290 / <0.001 / 1.787 | 2.10 | 12.54 | 12.54 / parse | 3.32 |
-| 1,000 reopened subgraph endpoints | 0.090 / 0.003 / 0.133 | 0.13 | 0.19 | 0.29 / lower | 0.17 |
-| Same, strict | 0.090 / 0.003 / 0.133 | 0.13 | 0.19 | 0.29 / lower | 0.17 |
-| One 100,000-node edge chain | 1.690 / 0.175 / 5.580 | 1.91 | 3.39 | 13.93 / lower | 9.39 |
-| One statement with 100,000 attributes | 2.612 / <0.001 / 12.912 | 1.53 | 3.52 | 11.75 / lower | 8.87 |
-| One 50,000 × 50,000 endpoint product | 1.923 / <0.001 / 5.495 | 2.29 | 4.39 | 11.12 / lower | 7.49 |
-
-The last case retains exactly **one connection**, never 2.5 billion edges.
-Deep nesting is a parse-peak case; retaining the active compound statement
-could also consume most of the avoided Document storage. Reopened scopes have
-a larger relative Document share (43%), but only about 129 KiB to remove here.
-
-**Arena is a different cost.** A shared Arena keeps its backing blocks after
-Document release. Selected Fast capacities, MiB; the capacity after lowering
-is unchanged after releasing the Document in every measured case:
-
-| Input | After parse | After lowering / Document release | Backing peak first reached in |
-| --- | ---: | ---: | --- |
-| nodes | 16.94 | 34.27 | lower |
-| edges | 37.81 | 37.81 | parse |
-| edge_chains | 124.76 | 234.87 | lower |
-| node_attrs | 25.36 | 90.10 | lower |
-| subgraph_endpoints | 31.43 | 31.43 | parse |
-| ports | 50.22 | 85.59 | lower |
-| mixed | 28.66 | 90.48 | lower |
-| 50,000 nested scopes | 24.79 | 44.22 | lower |
-
-These capacities include unused room and abandoned allocations, but exclude
-Arena bookkeeping; the CSV's backing peaks include the bookkeeping too.
-Lowering can reuse room in existing blocks, so subtracting the parse capacity
-from the Arena peak would not predict event-route savings.
-
-Safe and Small ran the same 20 shapes and both allocation routes. Selected
-growable whole-route times (ms), with the same backing allocator:
-
-| Input | Fast | Safe | Small |
-| --- | ---: | ---: | ---: |
-| nodes | 7.563 | 8.227 | 9.775 |
-| edges | 15.179 | 16.400 | 21.052 |
-| edge_chains | 77.432 | 83.472 | 104.538 |
-| node_attrs | 27.978 | 30.197 | 39.517 |
-| subgraph_endpoints | 10.233 | 11.342 | 13.404 |
-| mixed | 26.821 | 27.930 | 35.958 |
-
-**Decision for event lowering:** the 17–32% retained Document share on the M
-corpus is a meaningful target for the next implementation. It is an opportunity
-indicator, not a promised reduction or a ceiling. The new route can avoid some
-pool growth and traversal, but must pay for active-statement staging, validation
-and IR construction. Keep the existing route as the baseline and measure actual
-whole-route peaks, including staging and Arena backing, before claiming savings.
-
-### Event construction versus Document construction
-
-Measured 2026-11-03, baseline `38442d2` versus the working-tree event-lowering
-optimizations, Zig 0.17.0, Apple M4 Pro. Both routes produce the same graph type
-and keep connections symbolic. The Document route remains the default.
-
-```sh
-zig build bench-ir-events -Doptimize=fast -- --corpus /path/to/generated
-```
-
-The [comparison harness](../bench/ir_event_comparison.zig) uses the 14 M files
-and six adversarial shapes from the phase benchmark above. Run `safe` and
-`small` too; `--case` selects a shape, and omitting `--corpus` runs the built-in
-shapes. The CSV includes source length/hash, graph counts and allocation counts.
-
-Each process alternates Document and event construction, with three warmups
-and nine timed samples. Two process rounds reverse baseline/candidate order
-per shape; the figures below average the two process medians. Timing covers
-parsing, default validation and graph construction, including Document release
-on that route, but excludes source loading and result destruction. Timing uses
-unwrapped `std.heap.smp_allocator`, with growable and shared-Arena routes.
-
-Three separate memory probes per process include parser scratch, active-statement
-staging, validation scratch, growth, publication and IR output. They verify
-retained-byte accounting and cleanup. Peaks below are the largest observed
-**live requested bytes**, excluding source, stack state and allocator metadata;
-they are not RSS. Arena capacity is reported separately. Final retained IR bytes
-are unchanged on every input, in every mode.
-
-Geometric means across the 14 M files, growable storage. The last column is
-event time relative to Document time within each revision, not a throughput
-percentage:
-
-| Mode | Event time change | Event overhead before → after |
-| --- | ---: | ---: |
-| fast | -5.6% | +14.8% → +9.0% |
-| safe | -6.7% | +18.3% → +11.1% |
-| small | -15.9% | +38.6% → +16.5% |
-
-The main causes and changes were:
-
-- Flat chains used the nested-scope replay machine and a pending endpoint array.
-  They now resolve and connect through the shared primitives directly. Scoped
-  chains still execute all endpoint bodies before freezing their connections.
-- Growth repeatedly copied large pool prefixes. In the old chain case, a pool
-  with 699,904 connection slots grew to 1,049,860 to store 700,000 connections.
-  Spare growth is now capped by a conservative remaining-source bound. Large
-  mention and connection pools use private pages of at most 16,384 records and
-  copy once into ordinary contiguous output. This can increase allocation count
-  while reducing copied bytes and retained Arena buffers.
-- Scratch survived into publication, and every graph regrouped its scope bodies
-  and remapped connections. Scratch is released earlier; graphs without reopened
-  scopes already have the required membership order and skip that regrouping.
-- Small builds outlined tiny accounting and check helpers. Those calls are
-  inlined without disabling the checks; allocation growth stays outside the hot
-  path. Speed builds also inline the flat-statement helper, and scoped statements
-  no longer call it speculatively.
-
-Parser credit units are unchanged. Construction still charges work and checks
-cancellation, including each record in the new final copies. Semantic totals
-reflect the changed amount of actual work; removing unnecessary replay and
-copies does not imply identical totals between revisions. No API, retained
-layout, safety check or cancellation interval changed.
-
-The edge-chain input has 800,000 nodes and 700,000 symbolic connections:
-
-| Mode | Edge-chain events ms before → after | Change |
-| --- | ---: | ---: |
-| fast | 85.324 → 70.009 | -17.9% |
-| safe | 89.492 → 76.132 | -14.9% |
-| small | 127.727 → 95.912 | -24.9% |
-
-
-Its live peak falls **19.0%**, from **113.66 to 92.10 MiB**; the Document route
-uses 97.64 MiB. Its allocation count rises from 109 to 185 with growable storage.
-Arena capacity falls **27.7%**, from **424.33 to 306.68 MiB**, which is still
-above the Document route's 234.87 MiB.
-
-Fast, growable storage; time in ms and peaks in MiB. The last six rows are
-adversarial shapes, kept separate from the 14-file aggregate:
-
-| Input | Document ms | Events ms before → after | Event time change | Document peak MiB | Events peak MiB before → after |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| nodes | 6.867 | 8.590 → 8.467 | -1.4% | 11.12 | 10.42 → 9.81 |
-| edges | 13.898 | 15.567 → 13.691 | -12.1% | 16.64 | 16.12 → 14.53 |
-| edge_chains | 67.397 | 85.324 → 70.009 | -17.9% | 97.64 | 113.66 → 92.10 |
-| node_attrs | 25.029 | 28.344 → 29.359 | +3.6% | 32.87 | 29.15 → 28.54 |
-| edge_attrs | 27.675 | 31.012 → 29.588 | -4.6% | 29.61 | 27.30 → 25.90 |
-| attr_stmts | 12.056 | 14.445 → 14.557 | +0.8% | 15.93 | 11.90 → 12.12 |
-| subgraphs_flat | 9.719 | 11.431 → 11.129 | -2.6% | 11.93 | 10.02 → 9.62 |
-| subgraphs_nested | 10.547 | 12.804 → 12.761 | -0.3% | 11.94 | 9.99 → 10.06 |
-| subgraph_endpoints | 9.524 | 11.122 → 11.681 | +5.0% | 14.68 | 11.72 → 11.77 |
-| identifiers | 17.460 | 18.538 → 16.398 | -11.5% | 20.81 | 18.70 → 17.82 |
-| comments | 16.410 | 17.623 → 16.067 | -8.8% | 16.64 | 16.12 → 14.53 |
-| ports | 20.640 | 24.387 → 21.479 | -11.9% | 29.96 | 26.41 → 26.41 |
-| minified | 13.713 | 15.286 → 13.920 | -8.9% | 16.64 | 16.12 → 14.53 |
-| mixed | 24.830 | 27.508 → 26.368 | -4.1% | 24.42 | 22.40 → 20.24 |
-| deep_nesting | 4.205 | 6.373 → 6.249 | -1.9% | 12.54 | 21.71 → 21.71 |
-| reopened | 0.223 | 0.236 → 0.262 | +10.9% | 0.29 | 0.19 → 0.20 |
-| strict_reopened | 0.222 | 0.235 → 0.259 | +10.1% | 0.29 | 0.19 → 0.20 |
-| giant_chain | 6.775 | 8.968 → 7.856 | -12.4% | 13.93 | 21.64 → 16.82 |
-| giant_attributes | 14.965 | 15.651 → 15.526 | -0.8% | 11.75 | 13.67 → 13.67 |
-| symbolic_product | 6.929 | 9.302 → 9.644 | +3.7% | 11.12 | 19.37 → 18.76 |
-
-The improvement is not uniform. Fast node attributes take 3.6% more time,
-subgraph endpoints 5.0% more, and the two reopened-scope probes about 10–11%
-more (roughly 0.02–0.03 ms). The largest increase on the ordinary Safe corpus is
-5.7%; all 14 Small cases improve by 6–25%. These remaining event-route costs
-are recorded rather than hidden in an aggregate.
-
-Giant enclosing statements still retain their children until semantic replay.
-Deep nesting and the symbolic product can therefore use substantially more
-memory than Document construction. The 50,000 × 50,000 product remains one
-connection, with no implicit edge expansion.
-
-Selected Fast Arena capacities, including unused space and abandoned buffers:
-
-| Input | Document Arena MiB | Events Arena MiB before → after | Change |
-| --- | ---: | ---: | ---: |
-| nodes | 34.27 | 31.44 → 24.86 | -20.9% |
-| edges | 37.81 | 51.25 → 51.90 | +1.3% |
-| edge_chains | 234.87 | 424.33 → 306.68 | -27.7% |
-| node_attrs | 90.10 | 82.16 → 81.66 | -0.6% |
-| edge_attrs | 94.47 | 96.23 → 103.56 | +7.6% |
-| subgraph_endpoints | 31.43 | 44.08 → 42.08 | -4.5% |
-| mixed | 90.48 | 68.21 → 69.14 | +1.4% |
-| deep_nesting | 44.22 | 71.62 → 71.62 | +0.0% |
-| giant_chain | 45.79 | 56.26 → 52.45 | -6.8% |
-| symbolic_product | 23.19 | 59.54 → 61.23 | +2.8% |
-
-Lower live peaks do not guarantee lower Arena capacity: edge-attribute capacity
-increases 7.6%, for example. Pages reduce repeated copies on long chains but
-change allocation order and fragmentation elsewhere. Compare both routes with
-the allocator and shapes the application uses.
-
-**Default-path gate.** The standalone 3b `IR.parse` benchmark's `__TEXT,__text`
-bytes are identical before/after in Fast, Safe and Small, and its retained layout
-is unchanged. The earlier bare-name hashing gains are preserved. In the
-comparison program, with event code also linked, ordinary Document time changes
-by −0.6%, −0.6% and +0.04% respectively (geometric means). Per-case ranges are
-−5.4 to +2.9%, −1.9 to +1.0% and −3.2 to +3.9%; mixed-program timing and compiler
-layout remain sensitive to the linked consumers.
-
-The comparison executable's code section grows from 418,320 to 426,208 B Fast,
-486,888 to 496,260 B Safe and 187,864 to 193,476 B Small (+1.9%, +1.9%, +3.0%).
-The standalone default code section is unchanged; these costs belong to the
-optional event route.
-
-Verification: library/IR tests, freestanding and benchmark compilation, 14
-focused event tests in Safe (including 180 generated semantic comparisons and
-large page-boundary cases), allocation-failure cleanup, and exact copy-credit
-and cancellation tests all pass.
-
-### Observer forwarding
-
-Measured 2026-11-05 against `37f7dee`, with the working slice-3d implementation,
-Zig 0.17.0 and Apple M4 Pro. The same comparison harness ran all 14 M workloads
-in two opposite-order process rounds, with three warmups and nine samples per
-process. Builds and tests finished before timing. Times below are geometric-mean
-changes with growable storage and the observer disabled.
-
-| Mode | Document route | Event route |
-| --- | ---: | ---: |
-| fast | +0.14% | +0.35% |
-| safe | +0.18% | -0.13% |
-| small | +0.51% | +0.55% |
-
-Fast and Safe executable code sections are byte-identical before and after.
-Small retains the same code-section size with different placement of LLVM
-outlined helpers. Its first ports sample was 5.0% slower; four additional
-alternating rounds on ports, node attributes, mixed and plain edges reduced the
-ports difference to +0.66%. Across those repeated cases, the Document route
-changed by -0.13% and the event route by +0.23%. The repeats support treating
-the initial outlier as timing variation. Growable and Arena probes match
-exactly in retained bytes, live requested peaks, Arena capacity and allocation
-counts on every default-route workload.
-
-A separate Fast cost sample binds a counting observer selecting identifiers,
-statement heads, delimiters and commit extents. It retains no outline entries.
-
-| Workload | Event route ms | With observer ms |
-| --- | ---: | ---: |
-| nodes | 8.399 | 9.240 |
-| edges | 13.772 | 14.741 |
-| edge chains | 67.286 | 69.546 |
-| node attributes | 28.527 | 31.230 |
-| subgraph endpoints | 11.652 | 12.870 |
-
-This selection adds 3–10% time with equal live requested peaks. Application
-outline storage and heavier callbacks have their own costs. Each forwarded
-callback has an additional charged IR work unit and cancellation check;
-the parser's metering rules are preserved. The unobserved binding selects the
-ordinary builder at compile time.
-
-### Partial event construction: existing-route gate
-
-Measured 2026-11-05 against `dc6f4f4`, with the working slice-3e implementation,
-Zig 0.17.0 and Apple M4 Pro. `bench-ir-events` compared all 14 M workloads in
-two opposite-order process rounds, with three warmups and nine samples per
-process. Builds and tests finished before timing. This gate measures the
-existing complete routes, without observers; it does not measure the cost of
-opting into partial retention.
-
-Geometric-mean time changes (positive means slower):
-
-| Mode | Growable Document | Growable events | Arena Document | Arena events |
-| --- | ---: | ---: | ---: | ---: |
-| fast | +0.57% | +0.84% | +0.24% | +1.46% |
-| safe | -1.21% | -2.08% | -0.76% | -1.94% |
-| small | -0.57% | +0.32% | -0.57% | -0.05% |
-
-The initial timing outliers also affected the unchanged Document route. Four
-additional alternating rounds on node attributes, minified input, edge chains,
-mixed input and comments gave these geometric means:
-
-| Mode | Growable Document | Growable events | Arena Document | Arena events |
-| --- | ---: | ---: | ---: | ---: |
-| fast | -0.79% | +0.88% | -0.27% | +0.46% |
-| small | -0.28% | +0.79% | -0.26% | +0.63% |
-
-There is no repeatable ordinary Document-route slowdown in these runs. The
-complete event route is not unchanged in every case: Fast mixed/comments
-remain +2.44%/+4.00% with growable storage and +3.20%/+3.27% with an Arena in
-the repeat set. Small's largest repeated growable difference is +1.59% on
-minified input. These are measurements of the combined comparison executable,
-not a claim that arbitrary linked consumers have identical timings.
-
-Retained bytes, live requested peaks, Arena capacity/backing peaks and allocation
-counts match exactly on every existing-route workload and configuration. The
-comparison executable's code section grows by 24 B Fast, 84 B Safe and 156 B
-Small (under 0.1%). Partial staging and coverage bookkeeping compile out of
-complete construction. The entry points bind the retention choice at compile
-time, without an extra runtime wrapper or forced inlining.
-
-Verification includes partial Document/event parity over malformed mutations,
-every-byte prefixes, native encodings, nested salvage, qualified queries and
-attributes; standalone observer trace parity with independent recovery;
-allocation-failure cleanup, deep scopes, page boundaries and cancellation at
-every accounted checkpoint. Parser credits and cancellation guarantees are
-unchanged. One-shot event construction still has no shared resumable grant.
-
-### Shared-budget event construction
-
-Development measurement on 2026-11-07, comparing `9166857` with the session
-optimization working tree, using Zig 0.17.0 on Apple M4 Pro. Both revisions use
-the same expanded reporter. These results replace the initial slice-3f figures.
-
-```sh
-zig build bench-ir-event-sessions -Doptimize=fast
-zig build bench-ir-event-sessions -Doptimize=safe
-zig build bench-ir-event-sessions -Doptimize=small
-```
-
-The reporter compares one-shot event construction with `Session.run()`, grants
-of 4,096 and grants of 1, the block scanner, and cancellation intervals of 1 and
-64 under compile-time and runtime policies. Cancellation rows use grants of
-4,096 and attach a counting hook to both phases. Each report takes nine samples
-after six warmups, rotating route order; the tables below use the median of
-three alternating before/after reports. No observer is attached.
-
-Times include parsing, checking, graph construction and scratch cleanup. Source
-generation and freeing the returned graph are outside the timer. Separate
-untimed runs measure requested allocation peaks and verify retained bytes.
-These are nine small synthetic shapes, not the 14-workload M corpus above.
-
-Fast results, in milliseconds; the session columns use the scalar scanner:
-
-| Input | One-shot now | Previous grant 4,096 | Grant 4,096 now | Change | Grant 1 now |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 2,000 edges | 0.231 | 0.857 | 0.635 | −25.8% | 1.591 |
-| 2,000 nodes with attributes | 0.484 | 2.252 | 1.612 | −28.4% | 3.831 |
-| 400 reopened subgraphs | 0.208 | 0.715 | 0.526 | −26.5% | 1.182 |
-| 2,000 nested scopes | 0.184 | 0.459 | 0.401 | −12.7% | 0.759 |
-| Concatenated name with a 64 KiB comment | 0.052 | 0.653 | 0.152 | −76.7% | 0.924 |
-| 5,000 × 5,000 symbolic product | 0.732 | 2.490 | 1.901 | −23.7% | 4.491 |
-| Sparse ports | 0.237 | 0.869 | 0.638 | −26.6% | 1.606 |
-| Dense ports | 0.346 | 1.227 | 0.913 | −25.6% | 2.065 |
-| 1,000 eight-node chains with ports | 0.738 | 2.555 | 1.895 | −25.8% | 4.167 |
-
-Geometric-mean time changes across the nine shapes (negative is faster):
-
-| Session route | Fast | Safe | Small |
-| --- | ---: | ---: | ---: |
-| `run()` | −33.9% | −25.6% | −29.0% |
-| Grant 4,096 | −33.8% | −25.8% | −29.2% |
-| Grant 1 | −8.7% | −6.6% | −16.2% |
-| Block scanner, grant 4,096 | −12.3% | −8.5% | −18.4% |
-| Compile-time cancellation, interval 1 | −0.2% | −3.8% | −11.0% |
-| Compile-time cancellation, interval 64 | −24.3% | −18.4% | −30.1% |
-| Runtime cancellation, interval 1 | +1.0% | +0.9% | −6.1% |
-| Runtime cancellation, interval 64 | −24.3% | −20.2% | −31.3% |
-
-The long-comment case, scalar scanner with grants of 4,096:
-
-| Build | Previous | Now | One-shot now | Session / one-shot now |
-| --- | ---: | ---: | ---: | ---: |
-| Fast | 0.653 ms | 0.152 ms | 0.052 ms | 2.94× |
-| Safe | 0.654 ms | 0.192 ms | 0.051 ms | 3.73× |
-| Small | 1.108 ms | 0.268 ms | 0.082 ms | 3.27× |
-
-Previously every scanner/name-hashing credit returned through the full composed
-driver. The new loops execute the same microsteps within the remaining grant,
-polling allowance and IR work limit, stopping at phase changes and event
-handoffs. This removes repeated dispatch without making credits larger. The
-fixture is a comment inside a concatenated name, not a Unicode-name benchmark.
-
-Sessions remain an explicit scheduling choice, not a faster replacement for
-`parse`. One-credit grants still return to the caller after each credit, and
-interval-one cancellation cannot batch across polls. The latter has residual
-costs: runtime-policy interval-one results range from −8.0% to +7.8% in Fast
-(the +7.8% case is the long comment), and −4.7% to +4.0% in Safe. The aggregate
-near-flat figures do not establish a win for every enabled configuration.
-
-**Memory.** Final graph bytes match the one-shot route on every fixture. For
-2,000 nested scopes, the requested session peak falls from **965,528 to 893,228
-bytes** (−7.5%); one-shot uses 893,088 bytes. The former **+8.1%** overhead is now
-**140 bytes / +0.016%**. Arena reserved capacity for the same input falls from
-3,182,226 to 2,351,978 bytes. The other eight reporter shapes save 100–200 peak
-bytes, leaving 0–140 bytes above one-shot.
-
-The nesting stack now grows only before a recognized opening brace can require
-another frame, uses ordinary DOT's doubling curve, and is released before final
-IR publication. The old 2,000-level case reserved 2,771 frames; this one reserves
-2,048. Copies still advance by at most 64 bytes per credit. Fewer allocations
-and copies change total credits; the unit and polling guarantees are unchanged.
-
-This growth choice is **not a universal memory reduction**. A separate sweep
-at 17 depths from 64 to 20,000, using ordinary allocation and an Arena, includes
-higher session peaks just after growth boundaries: at depth 513, 197,464 becomes
-279,104 bytes; at depth 20,000, 7,674,060 becomes 9,561,488 bytes. Arena reservation
-can move in either direction (at 20,000 it falls from 41,904,438 to 27,634,756).
-Smaller growth experiments did not consistently improve both live and Arena
-memory. These are temporary capacity/copy costs; retained graph bytes do not
-change. `max_bytes` still bounds peak live requested bytes, including old and new
-buffers. It does not bound allocator-internal Arena retention or process RSS.
-
-The inline session remains 4,816 bytes in Fast/Small and 4,984 in Safe, separate
-from heap figures. The nine-route benchmark's machine-code section grows by
-7.0% Fast, 6.2% Safe and 2.3% Small, including its additional bounded-loop
-specializations. This is an opt-in session cost, not a library-wide size claim.
-
-**Default-path gate.** The independent Document/event comparison executable's
-machine-code section is byte-identical before and after in Fast, Safe and Small.
-Its 24 rows (six shapes, two routes, ordinary allocation and Arena) have identical
-retained bytes, requested peaks, Arena capacities/backing peaks and allocation
-counts. No symbolic product is expanded.
-
-Verification includes full tests, freestanding and benchmark builds, plus
-focused Debug/Safe tests for every-credit frontier/diagnostic agreement, both
-scanners, runtime policies, cancellation intervals, reentrant cancellation from
-the polling hook, zero grants, work-limit exhaustion during a hash batch,
-bounded stack copies and closing a scope without growing a full stack.
-
-### Fixed-storage event construction
-
-Measured 2026-11-08 against `44de1f1` and the fixed-event optimization working
-tree, Zig 0.17.0, Apple M4 Pro. Fixed events are opt-in; ordinary `IR.parse` still
-builds through Document. Both routes keep edge sets symbolic.
-
-```sh
-zig build bench-ir-fixed-events -Doptimize=fast -- --corpus /path/to/generated
-```
-
-Repeat with `safe` and `small`; `--case NAME` selects one workload. The reporter
-alternates fixed Document → validation → fixed IR with fixed event construction,
-using three warmups and nine samples. Allocations, source loading and capacity
-probes are outside timing. The CSV gives total time, separate Document-route
-phases, an optional counting pass, retained bytes, scratch, source hash and graph
-counts. Event work interleaves scanning, checking and construction: its phase
-columns are unmeasured (zero), rather than separate passes.
-
-Memory here is the **required caller-owned reservation**, not RSS. Document
-pools and retained IR are counted; parser frames reuse lowering scratch once
-parsing ends. Fixed-event totals include parser, active-transaction, validation,
-replay, grouping and lookup scratch. Source bytes, inline call/session state,
-allocator overhead and caller-owned diagnostics/observers are excluded on both
-sides. No construction allocation or implicit edge expansion occurs.
-
-The optimization removes capacity-growth estimates that fixed pools never use,
-reuses the already-bound mention/connection slices, and inlines the fixed-storage
-accessors and event handoff. Semantic checks, staging, work charges and
-cancellation polling remain in place. The Small reporter's code section shrinks
-from 280,988 to 280,064 B; it does not trade extra buffers for speed.
-
-Baseline and candidate executables were alternated per workload, with the order
-reversed on the second full pass. Each cell below uses the mean of those two
-per-pass medians, then a geometric mean across the 14 M workloads. The unchanged
-Document control varied by +1.6% / -1.5% / -2.5% in Fast / Safe / Small. To avoid
-crediting that drift to the patch, the adjusted improvement divides the event
-time ratio by the control's time ratio.
-
-| Build | Event time versus baseline | Adjusted improvement | Event overhead versus fixed Document, before → after | Exact-fit memory versus fixed Document |
-| --- | ---: | ---: | ---: | ---: |
-| fast | -6.3% | -7.8% | +9.9% → +1.4% | -26.5% |
-| safe | -4.4% | -2.9% | +4.8% → +1.7% | -26.5% |
-| small | -11.3% | -9.0% | +13.7% → +3.4% | -26.5% |
-
-Three additional alternating repetitions of the port and chain shapes did not
-reproduce their initial Fast/Safe slowdowns against the unchanged control.
-Absolute timings, especially for the larger chains, varied considerably. These
-are local measurements, not a guarantee that every input improves equally.
-
-The effect depends on shape. Small, exact-fit reservations:
-
-| Input | Events before ms | Events after ms | Fixed Document after ms | Event peak MiB |
-| --- | ---: | ---: | ---: | ---: |
-| nodes | 13.214 | 11.163 | 8.914 | 7.49 |
-| edges | 22.660 | 19.541 | 22.300 | 11.30 |
-| edge chains | 100.071 | 99.533 | 99.495 | 71.32 |
-| node attributes | 56.608 | 51.950 | 47.144 | 21.22 |
-| subgraph endpoints | 17.037 | 15.135 | 12.459 | 10.83 |
-| dense ports | 32.819 | 28.095 | 29.532 | 18.78 |
-| mixed | 45.546 | 41.528 | 40.397 | 16.97 |
-| deep nesting, 50,000 levels | 7.270 | 5.964 | 4.574 | 15.76 |
-| giant chain, 100,000 nodes | 10.286 | 8.809 | 9.441 | 14.35 |
-| 50,000 × 50,000 symbolic product | 12.688 | 10.521 | 8.479 | 15.88 |
-
-Flat statement staging is reused; giant transactions must remain staged until
-semantic replay is safe. Avoiding a Document therefore does not guarantee lower
-memory or faster construction. All reservation sizes are unchanged by this
-optimization, including deep nesting (10.87 / 15.76 MiB for Document / events)
-and the symbolic product (9.77 / 15.88 MiB). The product remains one symbolic
-connection, not 2.5 billion edges.
-
-Sizing is an explicit choice. Across the same M files:
-
-| Reservation | Event memory versus fixed Document |
-| --- | ---: |
-| Exact counts and observed high-water scratch | -26.5% |
-| Twice those counts | -14.9% |
-| Count-derived graph and scratch bounds | +24.2% |
-
-`parseBounds` deliberately covers whole-input staging. It does not reserve
-anything automatically, and can cost substantially more than an application
-budget or previous same-constructor peaks. In the ordinary edges case, exact
-reservations are 15.50 / 11.30 MiB (Document / events); bounds reserve 33.66 /
-33.28 MiB. Counting is not free either: in Fast, `measureIn` takes 2.978 ms
-there. If the caller needs that pass first, add it to construction: 13.926 /
-12.534 ms for Document / events. Callers with prior counts or explicit envelopes
-do not pay it.
-
-**Partial bookkeeping.** A separate Fast probe uses identical valid input with
-complete and partial constructors, reserving the larger one-shot/session scratch
-peak for each selection. Flat 2,000-edge input adds 40 scratch bytes when partial
-bookkeeping is selected (224 → 264 B); 2,000 nested scopes add 72,040 B, and the
-10,000-node symbolic-set input adds 280,056 B. Recovery records follow the active
-transaction, not the whole flat file. On a broken 2,000-edge input with 40 bad
-attribute statements, partial fixed events retain later edges and use 234,032 B
-of graph plus scratch. No storage failure publishes a partial graph.
-
-**Sessions.** Two opposite-order passes over nine small valid shapes, with
-cancellation enabled at interval one in both stages, give these Small time
-changes against `44de1f1`:
-
-| Constructor | `run()` | Grant 4,096 | Grant 1 |
-| --- | ---: | ---: | ---: |
-| Complete | -1.6% | -1.9% | -7.7% |
-| Partial | -2.1% | -1.8% | -2.2% |
-
-The unchanged Document control moved +1.4–1.6% in that probe. Fast session
-changes stayed within ±0.7%. Complete Small sessions still cost 2.20× / 2.19× /
-4.42× direct cancellable event construction for `run()` / 4,096 / one-credit
-grants. The fixed route removes allocations, not the scheduling/checkpoint work.
-Exact scratch counts can differ between one-shot and session construction; use
-peaks from the same constructor.
-
-**Existing-route gate.** The allocator-backed comparison reporter, which calls
-ordinary `IR.parse` and allocator-backed events with both GPA and Arena storage,
-has byte-identical executable code before and after this optimization in all
-three modes. Its code section remains 426,208 B in Fast, 496,324 B in Safe and
-192,444 B in Small. The changes specialize fixed storage; programs that do not
-select it compile the same paths. The existing Small block-session inlining is
-unchanged.
-
-Across complete and partial valid input plus a broken-input recovery case,
-the 76 fixed-event configurations per build preserve exact credit totals,
-polling counts and reserved graph/scratch bytes. Construction still allocates
-nothing. The focused tests additionally verify grant partitions, zero/one-credit
-advances, cancellation from callbacks, exact-fit pools and terminal shortfalls.
-The full IR suite passes 378 tests; the focused Safe and Small suites each pass
-13, and all 47 freestanding build steps pass. Fixed storage does not relax
-metering or cancellation.
+**How the IR was measured.** All IR numbers come from the same machine with
+Zig 0.17.0, between October and December 2026, while the IR was being built;
+it changed a lot in that time. Except for the whole-route and
+event-construction benchmarks, parsing and building the input are outside IR
+timing. Unless a table says otherwise, times are medians of process medians
+over several alternating process runs. **Retained** bytes are still held when
+the operation returns; **peak** bytes are the most held at once, including
+temporary scratch and old copies while lists grow. Neither includes the source
+or the Document in lowering-only tables; the whole-route tables explicitly
+include the Document. Neither is RSS. **Arena capacity** is the total an
+`ArenaAllocator` reserved; it includes unused space, can be much larger than
+the requested bytes, and doesn't move in step with them.
+
+**Not using the IR costs nothing.** Event-only parsing
+(`bench/identifiers.zig`) and parsing and validating a document
+(`examples/quick_start.zig`) compiled to byte-identical Fast machine code with
+and without the IR.
 
 ### Lowering a Document
 
-Development measurement. Times measured at commit `d875891` (2026-10-24);
-memory at commit `60cc57e` (2026-11-01). Lowering changed in later commits
-(for example `778b958`, `7a5dfd7` and `772b6fe`), and the times haven't been
-re-run since.
+Measured during 0.6.0 development (Zig 0.17.0, October and November 2026).
 
 `bench-ir` ([`bench/ir.zig`](../bench/ir.zig)): two warm-ups and nine samples
 per process, five alternating processes per build. The inputs:
@@ -2223,9 +1183,8 @@ get reused.
 **Attributes.** Lowering stores each attribute key once, records the defaults
 in force when each node or edge is created, and folds node and graph updates
 into shared, unchangeable maps. It doesn't expand edge products or copy source
-strings. Measured at commit `57d3674` (2026-10-22), five alternating process
-runs, nine samples after two warm-ups ([`bench/ir_attributes.zig`](../bench/ir_attributes.zig),
-part of `bench-ir`):
+strings. Five alternating process runs, nine samples after two warm-ups
+([`bench/ir_attributes.zig`](../bench/ir_attributes.zig), part of `bench-ir`):
 
 | Attribute input | Fast, ms | Safe, ms |
 | --- | ---: | ---: |
@@ -2235,28 +1194,167 @@ part of `bench-ir`):
 | 10,000 nested scopes sharing defaults | 0.319 | 0.509 |
 | 50,000 × 50,000 symbolic product with defaults | 5.228 | 6.512 |
 
-Defaults are shared: at that commit, working out effective attributes added
-only 472 retained bytes to the product with defaults, not 2.5 billion
-attribute records. Repeated updates to the
-same node are the expensive case: each update keeps a copy of the changed part
-of that node's attribute map. Compare the update input's retained bytes with
-and without attributes in the memory table above. The `max_attribute_states`,
-work and allocation limits bound this.
+Defaults are shared: working out effective attributes added only 472 retained
+bytes to the product with defaults, not 2.5 billion attribute records.
+Repeated updates to the same node are the expensive case: each update keeps a
+copy of the changed part of that node's attribute map. Compare the update
+input's retained bytes with and without attributes in the memory table above.
+The `max_attribute_states`, work and allocation limits bound this.
+
+### Whole route: parse, check and build
+
+Measured during 0.6.0 development (commit `01b0a8e`, Zig 0.17.0, November 2026).
+
+This splits the default route from DOT text to an IR into phases: parse,
+validate, lower. It uses the defaults: full IR attributes, no optional indexes,
+the scalar DOT scanner, no child processors, and no metering or cancellation.
+Edges stay symbolic. The inputs are 14 generated files of about 100,000
+statements each, and six built-in shapes that are harder to handle.
+
+[`bench/ir_pipeline.zig`](../bench/ir_pipeline.zig) prints one CSV report:
+
+```sh
+zig build bench-ir-pipeline -Doptimize=fast -- --corpus /path/to/generated
+```
+
+Also run with `safe` or `small`. The generated files, named `<case>_M.dot`
+(`nodes_M.dot`, `edge_chains_M.dot` and so on), aren't in the repository;
+without `--corpus` the benchmark runs only its six built-in shapes.
+`--case NAME` selects one file or one built-in shape. The CSV includes source
+lengths and hashes, graph counts, each phase's time and live/peak bytes,
+allocation and growth counts, Arena capacities and the phase where each peak
+first occurred.
+
+**Method.** Three warm-up rounds and nine timed samples, alternating growable
+`std.heap.smp_allocator` and one shared Arena over that allocator. The backing
+allocator is the same in every build mode. Timing has no tracking wrapper;
+three separate untimed probes measure memory, and the CSV reports the largest
+and the smallest live peak they saw. Cleanup must return live bytes to zero.
+
+The route calls `parseBorrowed`, `validate` and `lowerComplete`, then releases
+the Document. Total time ends when the owning IR is available, including
+Document release but excluding IR destruction, Arena destruction, loading the
+source and reporting. Calling `IR.parse` directly gave totals within 2% of
+these. Medians of single phases need not add up exactly to the median total.
+
+Fast, growable storage, milliseconds:
+
+| Generated file | Parse | Validate | Lower | Total, including Document release |
+| --- | ---: | ---: | ---: | ---: |
+| nodes | 2.008 | <0.001 | 5.539 | 7.563 |
+| edges | 3.789 | 0.149 | 11.186 | 15.179 |
+| edge_chains | 16.035 | 0.749 | 60.896 | 77.432 |
+| node_attrs | 11.534 | <0.001 | 16.418 | 27.978 |
+| edge_attrs | 12.739 | 0.149 | 18.098 | 31.016 |
+| attr_stmts | 6.103 | <0.001 | 7.244 | 13.365 |
+| subgraphs_flat | 3.731 | 0.038 | 6.842 | 10.629 |
+| subgraphs_nested | 5.068 | <0.001 | 6.056 | 11.154 |
+| subgraph_endpoints | 3.304 | 0.066 | 6.842 | 10.233 |
+| identifiers | 4.161 | 0.144 | 13.875 | 18.273 |
+| comments | 6.229 | 0.144 | 11.194 | 17.713 |
+| ports | 8.456 | 0.144 | 14.169 | 22.938 |
+| minified | 3.406 | 0.149 | 10.789 | 14.474 |
+| mixed | 10.054 | 0.165 | 16.460 | 26.821 |
+
+Validation uses the default checks, not extra encoding or duplicate-attribute
+checks. It allocates no heap memory here. Document release takes
+0.014–0.147 ms. Lowering accounts for **54–79%** of total time: building from
+events instead of a Document still has to resolve names, memberships and
+attributes.
+
+Memory below is in **MiB**. Borrowed source, stack state, diagnostic storage
+and allocator metadata and rounding are excluded. Diagnostics use the discard
+sink on accepted inputs. "Lower alone" includes IR output, scratch and old/new
+growth buffers, excluding the still-live Document. "Whole peak" is measured
+across the route, **not a sum of phase peaks**.
+
+| Generated file | Document live at lowering | Parse peak | Lower alone peak | Whole peak | IR retained | Document / whole peak |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| nodes | 2.29 | 4.39 | 8.83 | 11.12 | 7.49 | 20.6% |
+| edges | 4.20 | 8.78 | 12.44 | 16.64 | 11.48 | 25.2% |
+| edge_chains | 16.40 | 31.11 | 81.24 | 97.64 | 71.32 | 16.8% |
+| node_attrs | 6.87 | 9.90 | 26.00 | 32.87 | 22.37 | 20.9% |
+| edge_attrs | 8.77 | 13.53 | 20.84 | 29.61 | 19.87 | 29.6% |
+| attr_stmts | 4.35 | 5.85 | 11.58 | 15.93 | 9.86 | 27.3% |
+| subgraphs_flat | 3.24 | 4.31 | 8.69 | 11.93 | 7.79 | 27.2% |
+| subgraphs_nested | 3.24 | 5.33 | 8.69 | 11.94 | 7.06 | 27.2% |
+| subgraph_endpoints | 4.45 | 6.90 | 10.22 | 14.68 | 9.61 | 30.3% |
+| identifiers | 4.20 | 8.78 | 16.61 | 20.81 | 14.97 | 20.2% |
+| comments | 4.20 | 8.78 | 12.44 | 16.64 | 11.48 | 25.2% |
+| ports | 9.54 | 15.89 | 20.42 | 29.96 | 18.78 | 31.8% |
+| minified | 4.20 | 8.78 | 12.44 | 16.64 | 11.48 | 25.2% |
+| mixed | 6.34 | 8.78 | 18.08 | 24.42 | 17.45 | 25.9% |
+
+All 14 reach their live peak **during lowering**. At that point the Document
+has no requested spare capacity left, but earlier growth still costs time and
+peak memory. For example, edge chains make 62 parse allocations and 54
+lowering allocations; their largest allocate/copy/free growth pairs reach
+25.76 MiB and 34.33 MiB. Those are single old+new pairs, not bytes to add to
+the peaks above. The CSV also separates successful remaps and in-place resizes
+from fresh allocations, and gives a conservative peak bound that counts both
+buffers of a moving `remap`; in this run that bound equalled the observed
+whole peak in every case.
+
+Built-in shapes, Fast, growable storage; times are parse / validate / lower in
+ms:
+
+| Shape | Phase times | Document MiB | Parse peak MiB | Whole peak MiB / phase | IR retained MiB |
+| --- | ---: | ---: | ---: | --- | ---: |
+| 50,000 nested scopes around one node | 2.290 / <0.001 / 1.787 | 2.10 | 12.54 | 12.54 / parse | 3.32 |
+| 1,000 reopened subgraph endpoints | 0.090 / 0.003 / 0.133 | 0.13 | 0.19 | 0.29 / lower | 0.17 |
+| Same, strict | 0.090 / 0.003 / 0.133 | 0.13 | 0.19 | 0.29 / lower | 0.17 |
+| One 100,000-node edge chain | 1.690 / 0.175 / 5.580 | 1.91 | 3.39 | 13.93 / lower | 9.39 |
+| One statement with 100,000 attributes | 2.612 / <0.001 / 12.912 | 1.53 | 3.52 | 11.75 / lower | 8.87 |
+| One 50,000 × 50,000 endpoint product | 1.923 / <0.001 / 5.495 | 2.29 | 4.39 | 11.12 / lower | 7.49 |
+
+The last case keeps exactly **one connection**, never 2.5 billion edges. Deep
+nesting reaches its peak while parsing. Reopened scopes have a larger
+Document share (43%), but only about 129 KiB.
+
+**An Arena behaves differently.** A shared Arena keeps its backing blocks after
+the Document is released. Selected Fast capacities, MiB; in every measured case
+the capacity after lowering stays the same after the Document is released:
+
+| Input | After parse | After lowering / Document release | Backing peak first reached in |
+| --- | ---: | ---: | --- |
+| nodes | 16.94 | 34.27 | lower |
+| edges | 37.81 | 37.81 | parse |
+| edge_chains | 124.76 | 234.87 | lower |
+| node_attrs | 25.36 | 90.10 | lower |
+| subgraph_endpoints | 31.43 | 31.43 | parse |
+| ports | 50.22 | 85.59 | lower |
+| mixed | 28.66 | 90.48 | lower |
+| 50,000 nested scopes | 24.79 | 44.22 | lower |
+
+These capacities include unused room and abandoned allocations, but exclude
+Arena bookkeeping; the CSV's backing peaks include the bookkeeping too.
+Lowering can reuse room the parse left in existing blocks.
+
+Safe and Small ran the same 20 inputs with both kinds of storage. Selected
+growable whole-route times (ms), with the same backing allocator:
+
+| Input | Fast | Safe | Small |
+| --- | ---: | ---: | ---: |
+| nodes | 7.563 | 8.227 | 9.775 |
+| edges | 15.179 | 16.400 | 21.052 |
+| edge_chains | 77.432 | 83.472 | 104.538 |
+| node_attrs | 27.978 | 30.197 | 39.517 |
+| subgraph_endpoints | 10.233 | 11.342 | 13.404 |
+| mixed | 26.821 | 27.930 | 35.958 |
 
 ### Attribute queries and value access
 
-Measured at commits `57d3674` and `c41b28e` (2026-10-22), and `a302e58` and
-`4201dba` (2026-10-24), in `bench-ir`.
+Measured during 0.6.0 development (Zig 0.17.0, October 2026).
 
 **One lookup**, repeating the same key so its data is in the CPU cache, without
 name lookup, edge expansion or formatting the value. Lookups allocate nothing:
 
-| Lookup | Fast | Safe | Small | Commit |
-| --- | ---: | ---: | ---: | --- |
-| Node, through a view | 6.5–10.4 ns | 8.9–13.8 ns | — | `c41b28e` |
-| Edge in a non-strict graph | 20–23 ns | 24–28 ns | — | `57d3674` |
-| Strict edge with 1,000 strict updates | 5.097 µs | 4.811 µs | 9.734 µs | `a302e58` |
-| Strict edge with reopened defaults | 7.558 µs | 8.002 µs | 18.916 µs | `a302e58` |
+| Lookup | Fast | Safe | Small |
+| --- | ---: | ---: | ---: |
+| Node, through a view | 6.5–10.4 ns | 8.9–13.8 ns | — |
+| Edge in a non-strict graph | 20–23 ns | 24–28 ns | — |
+| Strict edge with 1,000 strict updates | 5.097 µs | 4.811 µs | 9.734 µs |
+| Strict edge with reopened defaults | 7.558 µs | 8.002 µs | 18.916 µs |
 
 Strict-graph lookups scan the edge's contributions, so asking for every edge's
 attributes one by one is slow on strict graphs. To read them all, materialize
@@ -2274,14 +1372,12 @@ expansion:
 | Strict edge, 1,000 explicit updates, 33 effective keys | 11.73 µs | 12.88 µs | 396 B |
 | One edge of the 50,000 × 50,000 product, two keys | 36 ns | 44 ns | 0 B |
 
-The first row was measured at `4201dba`, the others at `57d3674`. Strict edges
-use 12 bytes of scratch per distinct edge key, not per update or expanded pair.
-The returned entries point into the IR, not into that scratch.
+Strict edges use 12 bytes of scratch per distinct edge key, not per update or
+expanded pair. The returned entries point into the IR, not into that scratch.
 
-**Values.** Measured at commit `c41b28e` with
-[`bench/ir_values.zig`](../bench/ir_values.zig) (part of `bench-ir`; three
-warm-ups, nine samples). Writing a value's joined text, without the lookup or
-output I/O:
+**Values.** [`bench/ir_values.zig`](../bench/ir_values.zig) (part of
+`bench-ir`; three warm-ups, nine samples). Writing a value's joined text,
+without the lookup or output I/O:
 
 | Joined value | Fast, ns | Safe, ns |
 | --- | ---: | ---: |
@@ -2294,10 +1390,8 @@ output I/O:
 - **Kind of a value** (quoted, HTML-like and so on) is worked out when you ask:
   roughly 3–9 ns for small values in Fast, 1.38 µs when the first part is a
   4 KiB quoted string, and 2.75 µs for a 4 KiB HTML-like part. The IR keeps no
-  kind cache. A cache tried in the benchmark made later lookups cost about
-  0.2–0.5 ns, but needs the same work up front plus one byte per written value
-  (10,000 bytes for 10,000 values) even if you never look. If you check long
-  values repeatedly, check once and keep the kind.
+  kind cache, so if you check long values repeatedly, check once and keep the
+  kind.
 - **`toString`** makes two bounded passes and one allocation of the exact size:
   about 2.98 µs for the 4 KiB quoted value in Fast, against about 1.00 µs to
   stream the same joined text to a writer. An empty value allocates nothing. The
@@ -2307,11 +1401,305 @@ output I/O:
 - The endpoint port readers (`tailPort()`, `headPort()` and the helpers that
   split a port at its first colon) read the value again from start to end,
   with fixed scratch and no allocation; their bounded `...With` forms keep the
-  work limits and cancellation. They add no stored fields (commit `4e525ac`).
+  work limits and cancellation. They add no stored fields.
+
+### Typed value reads
+
+Measured during 0.6.0 development (Zig 0.17.0, December 2026).
+
+[Typed reads](IR_VALUES.md#typed-value-reads) run only when requested.
+
+**Unused, they cost nothing.** An application that parses and checks 20,000
+pairs of node and edge statements, lowers the Document and looks up `priority`
+on each node (reading its kind and raw spelling, but no typed value) compiled
+to the same machine instructions with and without the typed readers, including
+`f32` and `f64`, in Fast, Safe and Small. Its IR requested 5,857,584 bytes
+retained and 5,974,744 at peak either way. A value view is 24 bytes, and the
+graph 488 bytes in Fast and Small or 504 in Safe.
+
+Adding a direct `read` to that Fast application's loop grows its machine code
+(`__TEXT,__text`) by 7,376 bytes for `u32`, 8,748 bytes for a four-tag enum or
+8,792 bytes for a 32-tag enum, each built separately; the executable file stays
+305,736 bytes after alignment. These are application deltas, including call
+and error handling. Enum data outside the code section isn't counted.
+
+**Reading a selected value.** Run `zig build bench-ir-reads -Doptimize=fast`.
+Times are ns per read in Fast. The benchmark rotates the operation order,
+warms twice and takes the median of nine rounds within one process. Parsing
+and lookup are outside the timer. The session columns include creation,
+`advance` with the given grant and teardown. Owned text includes `toString`,
+`std.fmt.parseInt` or `std.meta.stringToEnum`, and freeing the bytes. That
+route gives the same answers on these examples but accepts different
+spellings in general.
+
+| Input and type | `read` | `readWith` | Grant 1 | Grant 4096 | Owned text |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `42` as `u32` | 8.6 | 8.7 | 22.4 | 23.5 | 28.1 |
+| `"4" + "2"` as `u32` | 74.0 | 77.4 | 69.3 | 70.8 | 60.3 |
+| 4,094 zeros then `42`, quoted, as `u32` | 1,008 | 1,012 | 23,770 | 937 | 5,664 |
+| `"42x"` as `u32` | 43.5 | 44.9 | 40.1 | 41.0 | 39.7 |
+| `rectangle` in 4 tags | 22.2 | 22.7 | 80.4 | 78.6 | 28.6 |
+| `rectangle` in 32 tags | 33.8 | 33.3 | 80.5 | 89.3 | 32.1 |
+
+All typed routes used zero allocations. The metered session occupied
+200 bytes for `u32` and the larger enum, 192 for the smaller one. The
+owned route requested one allocation of 2–4,096 bytes; it was quicker on the
+short split and invalid inputs. A grant of one forces single steps. Larger
+grants can process 16 unchanged ASCII bytes together when the work limit and
+the next cancel check allow it; the long example benefits from checking blocks
+of leading zeros.
+
+**Floating-point reads.** The same command also measures `f32` and `f64`.
+Fast, ns per value, medians of five process runs. The split value is
+`"3.14" /* part */ + "159e-1"`. The long value is a quoted decimal with 4,096
+bytes of contents. The owned column includes joining the text, calling
+`std.fmt.parseFloat` and freeing the buffer.
+
+| Input and type | `read` | `readWith` | Grant 1 | Grant 4096 | Owned text |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `-3.25` as `f32` | 5.7 | 5.7 | 37.0 | 26.4 | 33.6 |
+| Split as `f32` | 39.3 | 47.5 | 162.5 | 52.5 | 89.8 |
+| 4 KiB as `f32` | 125.0 | 140.0 | 12,186 | 147.8 | 3,775 |
+| `-3.25` as `f64` | 5.6 | 5.6 | 51.3 | 40.8 | 34.6 |
+| Split as `f64` | 38.5 | 47.4 | 164.7 | 54.1 | 88.1 |
+| 4 KiB as `f64` | 287.8 | 302.1 | 12,749 | 324.2 | 3,395 |
+
+The float readers used zero heap allocations. Metered sessions occupied
+352 bytes for `f32` and 944 bytes for `f64`, independent of input length.
+Grant 1 requires a call for every reader step, including each byte of the
+long value. Decimals near a rounding boundary can require additional
+[metered steps](IR_VALUES.md#typed-value-reads) after the final byte.
+
+**Choosing the enum matcher.** Run `zig build bench-ir-enum -Doptimize=fast`,
+or substitute `safe` or `small`. Each cell is direct / sorted ns per tag on
+already decoded bytes. Each round repeats 128 inputs (102 hits and 26 misses)
+2,048 times. The two strategies alternate order, with two warm-ups and nine
+measured rounds per build. Both check their answers against exact string
+comparisons.
+
+| Tags | Fast | Safe | Small |
+| ---: | ---: | ---: | ---: |
+| 2 | 2.20 / 4.48 | 2.03 / 5.43 | 2.82 / 5.13 |
+| 4 | 3.30 / 8.48 | 3.32 / 8.30 | 5.56 / 7.70 |
+| 7 | 5.80 / 7.95 | 5.38 / 9.81 | 9.24 / 8.55 |
+| 8 | 8.64 / 7.51 | 8.04 / 9.27 | 9.98 / 8.32 |
+| 16 | 18.68 / 10.01 | 17.59 / 11.70 | 19.46 / 9.90 |
+| 32 | 45.50 / 13.65 | 43.60 / 15.43 | 46.41 / 13.60 |
+| 64 | 105.48 / 16.00 | 99.68 / 19.83 | 105.91 / 17.08 |
+
+The crossover varies by build and tag spellings. The reader compares
+directly up to seven tags. From eight it narrows a range in a table
+sorted at compile time. Both cost the same reader credits.
+
+### Custom value readers
+
+Measured during 0.6.0 development (Zig 0.17.0, December 2026).
+
+Run `zig build bench-ir-custom-reads -Doptimize=fast` or substitute `safe`
+or `small`. The [benchmark](../bench/ir_custom_reads.zig) counts decimal digits
+in one retained value and rejects other characters. The manual loop uses
+the same decoder and reader on these UTF-8 strings. The IR calls also handle
+other value forms, error precedence and the reader's finish bound.
+
+The [two ways to select a reader](IR_VALUES.md#custom-value-readers) compile to the
+same machine instructions, checked in two builds that each use direct, bounded
+and session calls. The digit counter's metered session uses **192 bytes
+inline** and no heap scratch. A different reader's state and result types can
+change that size.
+
+Times in **ns per value** exclude lookup and construction. Each cell is the
+median of five runs, each taking the median of nine rounds after two warm-ups
+and rotating the order of the operations. The split input is `"12" + "34"`.
+The long comment sits between operands. The late failure comes from a
+non-digit after 4,096 digits.
+
+| Fast input | Manual | `read` | `readAs` | `readAsWith` | Grant 1 | Grant 4096 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `1234` | 25.5 | 31.0 | 30.5 | 30.9 | 35.3 | 31.0 |
+| Split | 60.1 | 72.3 | 71.8 | 77.6 | 83.1 | 73.9 |
+| 4 KiB comment | 9,120 | 16,083 | 16,124 | 13,309 | 16,370 | 14,118 |
+| Late failure | 19,177 | 22,156 | 22,208 | 27,900 | 25,185 | 24,050 |
+
+The largest relative cost here is skipping a long comment. Those steps
+still walk the source and produce no scalar for the custom reader.
+The manual loop is specialized to written UTF-8 strings.
+
+**Unused, they cost nothing.** The 20,000-pair application from
+[typed value reads](#typed-value-reads) and a separate built-in reader
+benchmark compiled to identical code and constants (`__TEXT,__text` and
+`__TEXT,__const`) with and without custom readers, in Fast, Safe and Small,
+with the same IR bytes, session sizes and allocation counts. Separate integer
+and float read probes also matched; enum and boolean probes differed only in
+one error-number constant.
+
+### Numeric Graphviz attributes
+
+Measured during 0.6.0 development (commit `7496775`, Zig 0.17.0, December 2026).
+
+Run `zig build bench-ir-graphviz -Doptimize=fast`; use `safe` or `small` for
+the other modes. The [benchmark](../bench/ir_graphviz.zig) covers the
+[five numeric reads](IR_VALUES.md#numeric-graphviz-attributes). It excludes
+construction and edge selection, and includes session setup and cleanup.
+Seven process runs; each run takes the median of nine timed rounds after two
+warm-ups, rotating the call order. The table shows the median across runs.
+
+**Cost when selected**, in ns per lookup and conversion. Manual uses
+`attribute`, `value().read(f64)` and a comparison. Only the Graphviz
+calls enforce one limit across both phases. `readWith` sets `max_bytes`
+to zero. There is no hook in these timings.
+
+| Mode and input | Manual | `read` | `readWith` | Grant 1 | Grant 4096 | Credits |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fast, width 1.5 | 12.4 | 10.7 | 11.1 | 116.3 | 66.7 | 18 |
+| Fast, height 2 | 11.5 | 9.8 | 9.9 | 112.3 | 61.7 | 16 |
+| Fast, font size 12 | 11.9 | 10.3 | 10.7 | 126.9 | 62.0 | 20 |
+| Fast, pen width 3 | 13.1 | 10.8 | 10.8 | 127.9 | 66.2 | 20 |
+| Fast, split width | 28.3 | 37.6 | 37.1 | 128.2 | 70.1 | 22 |
+| Fast, 4 KiB comment | 954 | 968 | 968 | 28,010 | 198 | 4,125 |
+| Fast, invalid after 4,096 digits | 234 | 229 | 228 | 13,283 | 323 | 4,113 |
+| Fast, strict arrow size | 26.9 | 21.8 | 21.6 | 180.6 | 99.4 | 33 |
+| Fast, folded arrow size | 10.0 | 10.1 | 10.1 | 129.7 | 61.2 | 19 |
+| Safe, width 1.5 | 23.4 | 20.3 | 20.1 | 135.6 | 82.2 | 18 |
+| Small, width 1.5 | 30.2 | 32.8 | 33.0 | 178.2 | 140.1 | 18 |
+
+For a complete graph with no cancellation hook, a direct read uses a
+compile-time key hash, checks the actual name and passes the remaining work to
+the bounded `f64` reader. Split values still have to cross operand boundaries,
+and strict edges still inspect their contributions, so their cost depends on
+graph size and the available indexes.
+
+Sessions can batch an exact key match within a grant and polling interval.
+Grant 1 prevents batching. The 4 KiB comment in `"1" /* … */ + ".5"`
+crosses a 4,096-credit grant. This triggers a bounded search for the next
+comment delimiter, which is faster here than the ordinary whole-expression
+loop. Each consumed byte still costs one credit.
+
+All measured queries allocated zero bytes. With metering enabled and
+cancellation off, a complete width session occupies 992 bytes inline and a
+partial one 1,032. Lookup and conversion reuse storage. Separate complete
+attribute and `f64` sessions are 624 and 944 bytes respectively.
+
+| Stripped arm64 object, `__TEXT,__text` bytes | Width only | All five keys |
+| --- | ---: | ---: |
+| Fast | 14,876 | 21,744 |
+| Safe | 125,256 | 130,752 |
+| Small | 13,760 | 18,948 |
+
+These are whole object sections for exported `read` wrappers taking
+borrowed views. They include lookup, conversion and any safety handlers.
+The five-key probe uses four node reads and one edge read. The width-only
+objects contained none of the other four key strings.
+
+**Unused, they cost nothing.** Six programs that don't read Graphviz values
+(parse-only, default IR, topology only, attribute sessions, built-in readers
+and custom readers) compiled to byte-identical code and constant sections with
+and without these reads, in Fast, Safe and Small.
+
+### Graphviz enum attributes
+
+Measured during 0.6.0 development (commit `ce5a9ea`, Zig 0.17.0, December 2026).
+
+`zig build bench-ir-graphviz -Doptimize=fast` also measures the
+[four enum reads](IR_VALUES.md#graphviz-enum-attributes). Each row gives the median
+of five process runs in ns per lookup and conversion. Each run uses the
+same warm-up and rotating order as the numeric benchmark above. Manual
+lookup calls `attribute` followed by `value().read(T)`. The bounded call
+uses `max_bytes = 0`. The two grants include session setup and cleanup.
+
+| Mode and input | Manual | `read` | `readWith` | Grant 1 | Grant 4096 | Credits |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fast, `rankdir=LR` | 18.1 | 13.9 | 13.5 | 114.9 | 63.2 | 19 |
+| Fast, `outputorder=edgesfirst` | 30.0 | 25.8 | 25.8 | 204.6 | 143.0 | 30 |
+| Fast, `clusterrank=local` | 22.7 | 19.0 | 18.0 | 157.9 | 90.5 | 26 |
+| Fast, strict `dir=both` | 46.6 | 37.3 | 36.6 | 205.9 | 187.7 | 38 |
+| Fast, folded `dir=both` | 23.8 | 19.3 | 19.1 | 107.6 | 79.1 | 16 |
+| Fast, folded `dir="ba" + "ck"` | 117.4 | 115.2 | 115.2 | 161.1 | 147.1 | 23 |
+| Fast, invalid `dir=BOTH` | 19.5 | 14.6 | 14.3 | 101.5 | 72.7 | 16 |
+| Safe, `rankdir=LR` | 21.7 | 15.3 | 15.5 | 130.5 | 71.0 | 19 |
+| Small, `rankdir=LR` | 52.3 | 47.5 | 47.6 | 227.5 | 167.1 | 19 |
+
+No measured read allocated memory. With metering enabled and cancellation
+off, the complete enum sessions occupied 688 bytes inline. The partial
+`rankdir` session occupied 784 bytes. Splitting a value adds work to decode
+the operands and skip the syntax between them. The strict edge needs a walk
+over its contributions; the folded edge already has a map of winners. In Safe,
+strict `dir` took 61.7 ns against 52.7 ns manually.
+
+Direct reads without a cancellation hook use a single remaining-work counter;
+calls with a hook use the polling session. The six programs listed under
+[numeric Graphviz attributes](#numeric-graphviz-attributes) also compiled to
+byte-identical code and constant sections with and without the enum reads.
+
+### Label port lookup
+
+Measured during 0.6.0 development (Zig 0.17.0, December 2026).
+
+Run `zig build bench-ir-label-ports -Doptimize=fast` for the
+[port lookup](IR_VALUES.md#resolve-label-ports). Use `safe` or `small` for the other
+release modes. The harness prints whole-route time including destruction,
+requested live and peak bytes, and allocation counts from an untimed run.
+Query rows exclude construction and edge selection; they report ns per direct
+lookup, credits, session bytes and allocations. Medians of five interleaved
+runs per build, reversing the order between runs. Each construction case warms
+for 10 ms and times for 20 ms. Each lookup case checks the answer with a
+session, then times batches of eight direct lookups for 25 ms.
+
+**Off (the default):** the same harness restricted to plain DOT, plain IR and
+retained labels without port queries compiled to identical instructions
+(`__TEXT,__text`) with and without port lookup in Fast, Safe and Small, with
+the same live and peak bytes and allocation counts on every input.
+
+**Turning ports on, before any lookup.** Fast results for one binary with both
+profiles; the two profiles requested the same memory. The first three cases
+have 2,000 edges. The symbolic case stores a 10,000 by 10,000 product as one
+connection.
+
+| Retained label case | Ports off (µs) | Ports on (µs) | Live bytes | Peak bytes | Allocations |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| One label every 100 edges | 296.8 | 314.6 | 364,460 | 524,576 | 111 |
+| One shared label | 280.3 | 298.1 | 354,004 | 513,812 | 52 |
+| 2,000 separately written labels | 1,404.2 | 1,500.2 | 1,458,792 | 1,710,816 | 6,062 |
+| 128 nested wrappers | 23.9 | 24.0 | 9,184 | 17,896 | 30 |
+| Symbolic product | 1,155.2 | 1,219.5 | 1,623,600 | 2,381,020 | 62 |
+
+Turning ports on cost 0.5% to 6.8% here in Fast; Safe ranged from −1.2% to
++3.9% and Small from −0.8% to +2.0%. Fixed-policy fragment, retained entry, DOT
+owner and IR result sizes are 224 / 256 / 408 / 656 bytes in Fast and Small and
+240 / 272 / 416 / 680 in Safe. Run-time policies can also keep decoding
+settings once per batch. Ports add no graph or edge fields.
+
+**Lookup cost.** Fast, µs per lookup. The first seven rows scan 64 cells:
+
+| Request | µs |
+| --- | ---: |
+| Two characters, last hit | 7.44 |
+| Two characters, miss | 7.43 |
+| 128-character common prefix, last hit | 73.57 |
+| Same prefix, miss | 72.75 |
+| Every short name matches | 7.56 |
+| Two quoted parts separated by a 4 KiB comment | 38.00 |
+| Decoded ampersand, last hit | 11.24 |
+| One shared declaration | 0.40 |
+| First edge of the symbolic product | 0.47 |
+
+A requested port name longer than eight source code units (counting quotes and
+comments between its parts) is first compared by scalar count and a 64-bit
+hash, which avoids replaying long prefixes and comments on misses. Shorter
+names are compared directly, because replaying them is cheap. Every hash hit is
+still confirmed by an exact comparison under the provider's case rule, so
+repeated names and hash collisions keep the direct scan's worst case. In Safe,
+the common-prefix hit took 80.79 µs and the comment case 42.51 µs; in Small,
+112.98 µs and 57.95 µs. In Fast the comment case costs 9,950 credits. All
+decoding and replays count toward the same limit.
+
+All lookups used **zero heap allocations** with `max_bytes = 0` and
+`max_pairs = 0` after obtaining the edge. The lookup session occupied
+1,128 bytes in Fast and Small and 1,136 in Safe.
 
 ### Streaming and materializing edges
 
-Measured on 2026-10-21 to 2026-10-23, at the commits shown.
+Measured during 0.6.0 development (Zig 0.17.0, October 2026); rows come from
+more than one run.
 
 **Topology only.** In `bench-ir`, `materialize(.{ .attributes = false })`
 returns an owned edge array and `edgeIterator` streams the same edges:
@@ -2319,15 +1707,12 @@ returns an owned edge array and `edgeIterator` streams the same edges:
 | Operation | Edges | Fast, ms | Safe, ms | Peak bytes |
 | --- | ---: | ---: | ---: | ---: |
 | Materialize 10,000 connections | 10,000 | 0.075 | 0.141 | 323,072 |
-| Materialize 1,000 reopened scopes | 500,500 | 2.502 ‡ | 4.178 ‡ | 18,672,020 |
+| Materialize 1,000 reopened scopes | 500,500 | 2.502 | 4.178 | 18,672,020 |
 | Stream 10,000 connections | 10,000 | 0.086 | 0.099 | 0 |
 | Stream 10,000 small sets | 30,000 | 0.214 | 0.269 | 40,144 |
-| Stream 1,000 reopened scopes | 500,500 | 3.557 † | 4.124 † | 11,036 |
-| Stream strict reopened scopes | 1,000 | 2.857 ‡ | 2.792 ‡ | 33,564 |
+| Stream 1,000 reopened scopes | 500,500 | 3.557 | 4.124 | 11,036 |
+| Stream strict reopened scopes | 1,000 | 2.857 | 2.792 | 33,564 |
 | Stream the first 1,000 product edges | 1,000 | 0.383 | 0.362 | 1,096,892 |
-
-Times are from commit `57d3674`, except † `c41b28e` and ‡ `9349221`. Peak bytes
-are from commit `08537a9`.
 
 - Streaming avoids the output array; it isn't automatically faster. Each pull
   and each per-pair limit check takes time.
@@ -2339,20 +1724,15 @@ are from commit `08537a9`.
 - A 2,500 × 2,500 product stays one connection until you expand it. Expanding
   it returns `PairLimit` under the default limit of four million pairs
   (`max_pairs`), without returning part of the array.
-- Wrapping streamed edges in views made the benchmark's reopened stream
-  slower: +4.5% (Fast) and +11.4% (Safe) for the 500,500 non-strict edges
-  (commit `c41b28e`). A loop that only adds up endpoint IDs showed about +1.9%
-  and +1.6%, so part of this depends on how the caller's loop is compiled, but
-  the slowdown hasn't been shown to go away.
 
-**Folded attributes versus compact reads.** Measured at commit `4e525ac`
-(2026-10-23) with `bench-ir-materialized`
+**Folded attributes versus compact reads.** `bench-ir-materialized`
 ([`bench/ir_materialized_attributes.zig`](../bench/ir_materialized_attributes.zig)).
 Five process runs per build; each case takes nine measured rounds after two
 warm-ups, alternating the two routes in each round. Each total covers building
 the result, reading every effective attribute once, and freeing the result; it
 doesn't time formatting. "Compact" is topology materialization plus compact
-attribute reads; "folded" is `materialize(.{})`.
+attribute reads; "folded" is `materialize(.{})`. The compact cells of the two
+port rows come from a later run than the rest of the table.
 
 | Input | Edges | Fast, compact / folded (ms) | Safe, compact / folded (ms) |
 | --- | ---: | ---: | ---: |
@@ -2361,13 +1741,8 @@ attribute reads; "folded" is `materialize(.{})`.
 | Eight explicit keys per edge | 2,000 | 0.1014 / 0.1771 | 0.1400 / 0.3380 |
 | 32 overlapping strict products, eight keys | 1,024 | 0.8893 / 1.3273 | 1.2279 / 1.4052 |
 | Reopened named subgraph, 31,375 pair contributions | 250 | 5.5093 / 0.2715 | 5.9959 / 0.3433 |
-| Two endpoint ports per edge | 2,000 | 0.0569 / 0.0582 | 0.0860 / 0.1228 |
-| 3,200 strict contributions with reversed ports and overrides | 100 | 2.3527 / 0.0696 | 2.4744 / 0.0913 |
-
-Later runs (commit `e61761e`) made compact reads faster on the two port inputs:
-0.0512 ms (Fast) and 0.0727 ms (Safe) for two ports per edge, and 0.6560 ms and
-0.7196 ms for the strict port updates. Folded totals for those inputs weren't
-re-measured.
+| Two endpoint ports per edge | 2,000 | 0.0512 / 0.0582 | 0.0727 / 0.1228 |
+| 3,200 strict contributions with reversed ports and overrides | 100 | 0.6560 / 0.0696 | 0.7196 / 0.0913 |
 
 Folding is **not always faster for one pass**. On input with many explicit
 values it pays to build the winning values first, so compact reads can be
@@ -2404,8 +1779,9 @@ without folding).
 
 ### Optional materialized adjacency
 
-Measured at commits `9026753` and `60cc57e` (2026-11-01). Run
-`zig build bench-ir-adjacency -Doptimize=fast` (also `safe` / `small`).
+Measured during 0.6.0 development (Zig 0.17.0, November 2026).
+
+Run `zig build bench-ir-adjacency -Doptimize=fast` (also `safe` / `small`).
 
 Adjacency rows let you walk the edges at a node. You choose them when you
 materialize (`.adjacency = .forward`, `.backward` or `.all`); the default is
@@ -2418,7 +1794,8 @@ lowering and freeing the result are outside timing.
 **Building rows**, including topology materialization
 (`.attributes = false, .adjacency = .all`), without walking or freeing, ms.
 Most inputs have 100,000 edge statements; the set product expands to 250,000
-edges:
+edges. The row columns average two process medians per build; the "no rows"
+column comes from a separate run:
 
 | Input | Fast | Safe | Small | Fast, no rows |
 | --- | ---: | ---: | ---: | ---: |
@@ -2427,15 +1804,13 @@ edges:
 | 500 × 500 set product | 2.826 | 2.924 | 3.621 | 0.853 |
 | 100,000 isolated nodes plus one edge | 0.074 | 0.114 | 0.192 | <0.001 |
 
-The row columns are from `60cc57e` (the average of two process medians per
-build); the "no rows" column is from `9026753`. Forward-only rows haven't been re-measured
-with the current row builder. The isolated input benefits from clearing rows
-in bulk. The set product still pays for its 250,000 requested edges.
+The isolated input benefits from clearing rows in bulk. The set product still
+pays for its 250,000 requested edges.
 
 **Walking** every node and its incident edges in all directions took
-0.124–1.236 ms in these Fast topology cases (commit `9026753`). A walk
-allocates nothing and doesn't scan rejected edges. For partial input, counts
-keep their uncertainty instead of implying an edge is absent.
+0.124–1.236 ms in these Fast topology cases. A walk allocates nothing and
+doesn't scan rejected edges. For partial input, counts keep their uncertainty
+instead of implying an edge is absent.
 
 **Memory.** Rows use allocations of the exact size. Extra retained bytes for
 `.all`: 1,600,016 (directed chain), 2,000,024 (mixed), 2,008,008 (set product)
@@ -2454,26 +1829,15 @@ from 4,976,864 to 6,984,872 bytes. In Fast, the chain's rows fit in space the
 arena already had; in Safe, the set product's arena grew from 8,599,416 bytes
 without rows to 19,212,190 bytes with all rows.
 
-**Off cost.** With adjacency off, against the version before adjacency existed
-(commit `11471fb`), three alternating pairs of runs, change in time as a
-geometric mean over both attribute choices (the one-edge nesting input, below
-0.01 ms, is left out):
-
-| Adjacency off | Fast | Safe | Small |
-| --- | ---: | ---: | ---: |
-| Default growable materialization, attributes included | +1.4% | 0.0% | -6.4% |
-| Fixed storage, observed sizes | +1.0% | +0.3% | +1.4% |
-| Fixed storage, scanned bounds | +1.3% | -0.9% | +2.9% |
-| Fixed session, budget 4096 | -1.8% | -3.3% | -4.1% |
-| Fixed session, budget 1 | +3.8% | -8.9% | -3.7% |
-
-Small fixed output (observed sizes and scanned bounds) and Fast one-credit
-fixed sessions keep small slowdowns. Retained and peak bytes, edge counts and work totals match the
-version without adjacency.
+**Off (the default).** No rows are built. Retained and peak bytes, edge counts
+and work totals are the same as without the feature. Against a build without
+adjacency, ordinary and fixed-storage materialization timings moved between
+−8.9% and +3.8% (three alternating pairs of runs); small slowdowns remained in
+Small fixed output and Fast one-credit fixed sessions.
 
 ### Optional query indexes
 
-Measured at commit `11471fb` (2026-10-31).
+Measured during 0.6.0 development (commit `11471fb`, Zig 0.17.0, October 2026).
 
 `.indexes.connections` and `.indexes.scope_memberships` both default to
 `false`. They speed up the existing symbolic queries; neither expands endpoint
@@ -2528,32 +1892,30 @@ and 88 per has-edge or attribute session; nothing grows per node, connection or
 query. None of this exists with the indexes off. Fixed sizing adds five `u32`
 capacity fields; no bounds are reserved automatically.
 
-**Off cost.** With the indexes off, the ordinary lowering, symbolic-query and
+**Off (the default).** The ordinary lowering, symbolic-query and
 attribute-access benchmark programs (including their session routes) have
-identical machine code in all three builds. Lowering sessions match in Fast
-and Small; in Safe they measured -0.1%. Credits, cancel checks, retained bytes
-and peaks match. **On cost in code:** a consumed `ReleaseSmall` Wasm
-example (caller-buffer parsing and lowering, plus `hasEdge` and final scope
-lookup) grows from 89,034 to 93,447 bytes with both indexes on: **4,413
-bytes**. That is one program, not a library-size estimate.
+identical machine code with and without the indexes in all three builds.
+Credits, cancel checks, retained bytes and peaks match. **On, in code size:** a
+consumed `ReleaseSmall` Wasm example (caller-buffer parsing and lowering, plus
+`hasEdge` and final scope lookup) grows from 89,034 to 93,447 bytes with both
+indexes on: **4,413 bytes**. That is one program, not a library-size estimate.
 
 ### Partial IR
 
-Measured at commits `b64a8ba`, `a302e58` and `4201dba` (2026-10-24); object
-sizes rechecked at `60cc57e` (2026-11-01).
+Measured during 0.6.0 development (Zig 0.17.0, October and November 2026).
 
 [Partial IR](IR.md#partial-graphs-for-editors) is built from a Document that
 stopped at an error. It keeps the valid statements and records each gap, and
 answers say whether they are known or unknown.
 
-**Off cost.** Complete lowering doesn't do any partial-coverage work or
-allocation. When partial support was added, complete retained, peak and arena
-bytes were unchanged, and time changed by +0.2% (Fast), +0.2% (Safe) and -0.3%
-(Small) as a geometric mean over six inputs.
+**Off.** Complete lowering doesn't do any partial-coverage work or allocation.
+Its retained, peak and arena bytes are the same as without partial support, and
+its time differed by +0.2% (Fast), +0.2% (Safe) and -0.3% (Small) as a
+geometric mean over six inputs.
 
 **Lowering.** `zig build bench-ir-partial -Doptimize=fast` warms each path for
 100 ms, then takes two more warm-ups and nine samples. Medians from five
-processes, commit `b64a8ba`:
+processes:
 
 | Input | Complete lowering (ms) | Partial, complete input (ms) | Partial, with gaps (ms) |
 | --- | ---: | ---: | ---: |
@@ -2572,13 +1934,13 @@ wins or losses don't mean partial lowering is faster.
 
 **Memory.** On complete input, partial IR keeps exactly the same allocated
 bytes as complete IR. The graph objects are 488 bytes (complete) and 520 bytes
-(partial) in a Fast build, and 504 and 544 bytes in a Safe build, at commit
-`60cc57e`. A partial attribute view is 48 bytes, and
-`Knowledge(?AttributeView)` is 80 bytes. Each gap takes a 32-byte record, in an ordinary growing list (the first
-allocation holds five records, 160 bytes). With 1,000 gaps, the IR keeps
-267,796 bytes against 224,340 without them. Arena growth can add more: two gaps
-added 160 retained bytes but 8,754 bytes of arena capacity on the strict
-overlap input. Queries for candidates and mentions allocate nothing.
+(partial) in a Fast build, and 504 and 544 bytes in a Safe build. A partial
+attribute view is 48 bytes, and `Knowledge(?AttributeView)` is 80 bytes. Each
+gap takes a 32-byte record, in an ordinary growing list (the first allocation
+holds five records, 160 bytes). With 1,000 gaps, the IR keeps 267,796 bytes
+against 224,340 without them. Arena growth can add more: two gaps added 160
+retained bytes but 8,754 bytes of arena capacity on the strict overlap input.
+Queries for candidates and mentions allocate nothing.
 
 **Queries.** On the 10,000-gap input, an attribute lookup that reports known or
 unknown took 23.9 ns, against 5.8 ns without coverage: it searches a gap index,
@@ -2589,9 +1951,9 @@ input-specific costs, not constant-time guarantees.
 
 **Edges.** `zig build bench-ir-partial-edges -Doptimize=fast` (also `safe` /
 `small`) warms each path for 100 ms and takes nine samples; five serial
-process runs, commit `a302e58`. The inputs with gaps have a gap at the start and
-end of the root body. Each cell is **complete / partial on complete input /
-partial with gaps**:
+process runs. The inputs with gaps have a gap at the start and end of the root
+body. Each cell is **complete / partial on complete input / partial with
+gaps**:
 
 | Input | Edges | Folded materialization (ms) | Read all attributes (ms) |
 | --- | ---: | ---: | ---: |
@@ -2616,9 +1978,9 @@ partial with gaps**:
   1,000-edge prefix with 60,040 bytes of iterator scratch; full materialization
   returns `PairLimit` without allocating the 6.25-million-edge output.
 
-**Node and scope attributes**, commit `4201dba`, Fast, five serial processes.
-Each cell is **complete / partial on complete input / partial with gaps**;
-times include building the view and reading every entry:
+**Node and scope attributes**, Fast, five serial processes. Each cell is
+**complete / partial on complete input / partial with gaps**; times include
+building the view and reading every entry:
 
 | Input | Node values | Node attributes (ms) | Scope attributes (ms) |
 | --- | ---: | ---: | ---: |
@@ -2653,38 +2015,33 @@ Two things count differently when you split the work into smaller budgets:
 - **Cancellation checks:** every `advance` checks once when it starts, so many
   small budgets mean more checks than one large one.
 
-No work unit was made coarser to improve these numbers.
-
-Timings **with a cancel hook** below were measured before commit `c936fd1`,
-which added a second check per credit to hooked lowering, materialization,
-attribute and query sessions. At `c936fd1` that cost +4–9% on hooked lowering
-sessions and +12–21% on hooked one-credit materialization sessions. Sessions
-without a hook are not affected.
+No work unit was made coarser to improve these numbers. Only the edge
+streaming table includes timings with a cancel hook installed; hooked lowering,
+materialization, query and attribute sessions haven't been timed with the
+current code.
 
 #### Lowering sessions
 
-Development measurement at commit `d875891` (2026-10-24). Lowering changed in
-later commits, and these times haven't been re-run since.
+Measured during 0.6.0 development (commit `d875891`, Zig 0.17.0, October 2026).
 
 `zig build bench-ir-lowering-sessions -Doptimize=fast` compares direct
 lowering with a lowering session on smaller inputs. Each process rotates the
 routes over four warm-ups and eleven measured rounds. Direct lowering frees its
 own scratch before returning, so that is timed; freeing the session isn't. All
-session routes compile cancellation support; only the hook column installs a
-hook, at interval 1.
+session routes compile cancellation support but install no hook.
 
 Fast, median ms:
 
-| Input | Direct | Session `run()` | Budget 4096 | Budget 1 | Budget 4096 + hook |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 2,000 connections | 0.2544 | 0.4690 | 0.4452 | 0.8939 | 0.5373 |
-| 2,000 nodes, three attributes each | 0.3067 | 0.8795 | 0.8771 | 1.7309 | 0.9712 |
-| 400 reopened scopes | 0.1123 | 0.2146 | 0.2146 | 0.4275 | 0.2440 |
-| 2,000 nested scopes | 0.0650 | 0.1003 | 0.0998 | 0.1860 | 0.1179 |
-| Concatenated name with a 64 KiB comment between its parts | 0.0173 | 0.1626 | 0.1618 | 0.3221 | 0.1789 |
-| 5,000 × 5,000 symbolic product | 0.5048 | 0.9046 | 0.9002 | 1.8391 | 1.0712 |
+| Input | Direct | Session `run()` | Budget 4096 | Budget 1 |
+| --- | ---: | ---: | ---: | ---: |
+| 2,000 connections | 0.2544 | 0.4690 | 0.4452 | 0.8939 |
+| 2,000 nodes, three attributes each | 0.3067 | 0.8795 | 0.8771 | 1.7309 |
+| 400 reopened scopes | 0.1123 | 0.2146 | 0.2146 | 0.4275 |
+| 2,000 nested scopes | 0.0650 | 0.1003 | 0.0998 | 0.1860 |
+| Concatenated name with a 64 KiB comment between its parts | 0.0173 | 0.1626 | 0.1618 | 0.3221 |
+| 5,000 × 5,000 symbolic product | 0.5048 | 0.9046 | 0.9002 | 1.8391 |
 
-Safe and Small, median ms, without a hook:
+Safe and Small, median ms:
 
 | Input | Safe direct | Safe 4096 | Safe 1 | Small direct | Small 4096 | Small 1 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -2720,7 +2077,7 @@ in Fast and Small, 1,880 in Safe. The symbolic product stays one connection and
 
 #### Materialization sessions
 
-Measured at commit `ac473db` (2026-10-24).
+Measured during 0.6.0 development (commit `ac473db`, Zig 0.17.0, October 2026).
 
 `zig build bench-ir-sessions -Doptimize=fast` (also `safe` / `small`) compares
 direct materialization with sessions. One untimed folding pass warms the
@@ -2740,25 +2097,24 @@ Sessions with attributes, **budget 4096, no hook**, median ms:
 | Endpoint ports | 0.0816 | 0.1087 | 0.1132 |
 | Reversed strict port updates | 0.0852 | 0.0895 | 0.1344 |
 
-At commit `0b3c81f`, Fast budget-4096 sessions took 1.25–1.73 times the direct
-time in this harness, and budget 1 took 3.0–4.4 times. Use direct `materialize`
-when you don't need steps.
+In an earlier run of this harness, Fast budget-4096 sessions took 1.25–1.73
+times the direct time, and budget 1 took 3.0–4.4 times. Use direct
+`materialize` when you don't need steps.
 
 - **Memory:** heap bytes match direct materialization in every build and
   budget, retained / peak: plain 38,064 / 63,344; explicit attributes
   484,796 / 759,476; strict overlap 312,156 / 514,632; reopened 13,236 / 21,988;
   ports 177,308 / 263,192.
 - The session object is 448 bytes for topology only and 896 bytes with
-  attributes in a Fast build, and 472 and 944 bytes in a Safe build (commit
-  `60cc57e`). Nothing per node or edge is added to the
-  IR or the output.
+  attributes in a Fast build, and 472 and 944 bytes in a Safe build. Nothing
+  per node or edge is added to the IR or the output.
 - The 2,500 × 2,500 product returns `PairLimit` on every route, without
   expanding its 6.25 million pairs.
 
 #### Edge streaming sessions
 
-Measured at commits `2a72c90`, `24f8ba0` and `6bfa394` (2026-10-24 and
-2026-10-25).
+Measured during 0.6.0 development (Zig 0.17.0, October 2026); columns come
+from more than one run.
 
 `zig build bench-ir-edge-sessions -Doptimize=fast` compares the ordinary edge
 iterator with a pull session. Each input warms for at least 50 ms and four
@@ -2772,7 +2128,7 @@ Fast, median ms:
 | Input | Direct | Budget 4096 | Budget 1 | Budget 4096 + hook |
 | --- | ---: | ---: | ---: | ---: |
 | 2,000 connections | 0.0138 | 0.0123 | 0.0655 | 0.0399 |
-| 1,000 three-member sets, 3,000 edges ¶ | 0.0173 | 0.0194 | 0.0843 | 0.0511 |
+| 1,000 three-member sets, 3,000 edges | 0.0173 | 0.0194 | 0.0843 | 0.0511 |
 | 400 overlapping strict products, 10 edges | 0.0241 | 0.0267 | 0.0938 | 0.0424 |
 | 200 reopened scopes, 20,100 edges | 0.0975 | 0.1495 | 0.4777 | 0.3016 |
 | 2,000 port-bearing edges | 0.0133 | 0.0122 | 0.0656 | 0.0368 |
@@ -2783,19 +2139,17 @@ Safe and Small, median ms, without a hook:
 | Input | Safe direct | Safe 4096 | Safe 1 | Small direct | Small 4096 | Small 1 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Connections | 0.0175 | 0.0126 | 0.0653 | 0.0210 | 0.0124 | 0.0625 |
-| Three-member sets ¶ | — | 0.0213 | 0.0870 | — | 0.0195 | 0.0973 |
+| Three-member sets | — | 0.0213 | 0.0870 | — | 0.0195 | 0.0973 |
 | Strict overlap | 0.0268 | 0.0309 | 0.0978 | 0.0785 | 0.0806 | 0.1525 |
 | Reopened | 0.0886 | 0.1579 | 0.4669 | 0.1638 | 0.1548 | 0.4782 |
 | Ports | 0.0173 | 0.0126 | 0.0652 | 0.0210 | 0.0123 | 0.0636 |
 | Product prefix | 0.0306 | 0.0532 | 0.1004 | 0.0544 | 0.0325 | 0.0892 |
 
-Direct and hook columns are from `2a72c90`, budget columns from `24f8ba0`, and
-rows marked ¶ from `6bfa394`.
-
 - Without a hook, the session takes a combined path for one-to-one connections,
   for edges between endpoints it has already prepared, and for small
-  non-strict sets in a single body. It charges exactly the same credits. Budget 1, an active hook,
-  strict duplicate removal and scratch growth use the step-by-step path.
+  non-strict sets in a single body. It charges exactly the same credits. Budget
+  1, an active hook, strict duplicate removal and scratch growth use the
+  step-by-step path.
 - On the three-member sets, the Fast budget-4096 session takes 1.12 times the
   direct time. The two-edge nested input is too short to time.
 - **Memory:** direct and session peaks match: 0 bytes for one-to-one and port
@@ -2807,16 +2161,17 @@ rows marked ¶ from `6bfa394`.
 
 #### Query sessions
 
-Measured at commit `9cd30d2` (2026-10-25).
+Measured during 0.6.0 development (commit `9cd30d2`, Zig 0.17.0, October 2026).
 
 `IR.hasEdgeSession` and `IR.containsSession` answer edge-existence and
 membership questions in steps. `zig build bench-ir-query-sessions -Doptimize=fast`
 (also `safe` / `small`) compares direct calls, session `run()`, budgets 1, 64
 and 4096, an active interval-1 hook and run-time settings. Each row is 32
 queries that alternate a miss on an isolated node with a query on the input's
-target, checked against the other routes. Medians of three processes per build; each warms for at
-least four rotated rounds and 50 ms, then measures eleven rotated rounds.
-Times are **ms per 32 queries**, direct → session at budget 4096, no hook:
+target, checked against the other routes. Medians of three processes per
+build; each warms for at least four rotated rounds and 50 ms, then measures
+eleven rotated rounds. Times are **ms per 32 queries**, direct → session at
+budget 4096, no hook:
 
 | Query input | Fast | Safe | Small |
 | --- | ---: | ---: | ---: |
@@ -2826,8 +2181,8 @@ Times are **ms per 32 queries**, direct → session at budget 4096, no hook:
 | 1,000 reopened scopes, existence | 15.3969 → 30.4107 | 16.94883 → 25.29417 | 62.9452 → 51.2665 |
 | Final reopened membership, contains | 0.0306 → 0.0562 | 0.0423 → 0.05471 | 0.1231 → 0.0887 |
 
-Safe session times, and Safe direct time for reopened existence, come from a
-separate run with the Safe build's batching driver.
+The Safe session times, and the Safe direct time for reopened existence, come
+from a separate run.
 
 - Fast budget-4096 sessions take about 1.3–2.0 times the direct time; Safe 1.49
   times on reopened existence and about 2.18 times on undirected connections;
@@ -2835,9 +2190,8 @@ separate run with the Safe build's batching driver.
 - Fast `run()` / budget 1, same rows: 0.1069 / 0.1929, 0.1060 / 0.1879,
   0.1898 / 0.2983, 30.9156 / 55.3299 and 0.0639 / 0.1034 ms.
 - Safe reopened existence: `run()` 26.99279 ms, budget 64 26.98592 ms, budget 1
-  54.66013 ms, active hook 49.22917 ms, run-time settings at budget 4096
-  27.27629 ms. Reopened membership: budget 1 0.08467 ms, active hook
-  0.08363 ms, run-time settings 0.05517 ms.
+  54.66013 ms, run-time settings at budget 4096 27.27629 ms. Reopened
+  membership: budget 1 0.08467 ms, run-time settings 0.05517 ms.
 - One-to-one membership, deep membership and the single product query are too
   short to time. The product query checks 2.5 billion possible edges through
   membership indexes without visiting them.
@@ -2851,8 +2205,8 @@ separate run with the Safe build's batching driver.
 
 #### Attribute sessions
 
-Measured at commit `bb3ae96` (2026-10-25), except the rows marked §, measured
-at `60cc57e` (2026-11-01).
+Measured during 0.6.0 development (Zig 0.17.0, October and November 2026);
+some cells come from a later run.
 
 `zig build bench-ir-attribute-sessions -Doptimize=fast` (also `safe` / `small`)
 compares direct calls, session `run()`, budgets 1, 64 and 4096, an active
@@ -2866,15 +2220,12 @@ effective attribute list:
 | Operation / input | Fast, direct → budget 4096 | Safe, direct → budget 4096 | Session scratch bytes |
 | --- | ---: | ---: | ---: |
 | All 129 indexed node attributes | 0.05554 → 0.10083 | 0.06342 → 0.11192 | 0 |
-| One attribute, 2 KiB quoted key § | 0.02092 → 0.037 | 0.02175 → 0.033 | 0 |
+| One attribute, 2 KiB quoted key | 0.02092 → 0.037 | 0.02175 → 0.033 | 0 |
 | One attribute, 2,000 strict updates | 0.33204 → 0.87483 | 0.34783 → 0.88788 | 0 |
-| All attributes, 2,000 strict updates § | 0.290 → 1.333 | 0.35625 → 1.34171 | 24 |
+| All attributes, 2,000 strict updates | 0.290 → 1.333 | 0.35625 → 1.34171 | 24 |
 | All attributes, 1,000 reversed port updates | 0.17100 → 0.62617 | 0.21121 → 0.63713 | 12 |
 | All attributes, 1,000 reopened subgraph contributions | 0.31754 → 1.28608 | 0.43221 → 1.39608 | 12 |
 | All two already-folded attributes | 0.00025 → 0.00154 | 0.00025 → 0.00158 | 0 |
-
-§: the long-key row's session values and the strict row's Fast values are from
-`60cc57e`; everything else is from `bb3ae96`.
 
 - With fixed settings and no hook, a session compares plain key bytes in
   batches; the 32 long-key lookups take 66,848 credits. Budget 1 can't batch:
@@ -2882,9 +2233,8 @@ effective attribute list:
   in Fast. In Small, the long-key session took 0.360 ms.
 - Large edge inputs cost roughly 2.6–4.7 times the direct operations. Strict
   edges still walk their contributions.
-- Strict-update reads at `bb3ae96`: `run()` 1.35267 / 1.33946 ms (Fast / Safe),
-  budget 1 4.09900 / 4.27033 ms, active hook 1.52563 / 1.77183 ms, run-time
-  settings at budget 4096 1.34883 / 1.44263 ms.
+- Strict-update reads, Fast / Safe: `run()` 1.35267 / 1.33946 ms, budget 1
+  4.09900 / 4.27033 ms, run-time settings at budget 4096 1.34883 / 1.44263 ms.
 - Tiny indexed and folded calls are shown for context; their ratios aren't
   stable.
 - **Memory:** with fixed settings and metering, session state is 624 bytes for
@@ -2899,11 +2249,11 @@ effective attribute list:
 
 Fixed storage lets you hand the IR caller-owned buffers instead of an
 allocator. It is opt-in; ordinary calls do no sizing or reservation. See
-[fixed buffers](IR.md#fixed-buffers-no-allocator).
+[fixed buffers](IR_CONTROL.md#fixed-buffers-no-allocator).
 
 #### Fixed lowering
 
-Measured at commit `a5ab7f8` (2026-10-25).
+Measured during 0.6.0 development (commit `a5ab7f8`, Zig 0.17.0, October 2026).
 
 `zig build bench-ir-fixed -Doptimize=fast` (or `safe` / `small`). Nine process
 runs per build, each with four warm-ups and eleven samples per rotating route.
@@ -2948,14 +2298,14 @@ be far larger: the reopened input reserves about **116 MB** with bounds, against
 attribute history, not live records. That is why bounds are an explicit choice,
 not automatic.
 
-The fixed session object is **2,304 bytes in Fast and 2,368 in Safe** at commit
-`60cc57e`, beside its buffers. Supporting borrowed storage makes the ordinary graph handle 8 bytes
-larger; nothing is added per record.
+The fixed session object is **2,304 bytes in Fast and 2,368 in Safe**, beside
+its buffers. Supporting borrowed storage makes the ordinary graph handle 8
+bytes larger; nothing is added per record.
 
 #### Fixed scratch for streaming and queries
 
-Measured at commit `a484fef` (2026-10-25), except the row marked §, measured
-at `60cc57e`.
+Measured during 0.6.0 development (Zig 0.17.0, October and November 2026);
+the reopened row's fixed cells come from a later run.
 
 The `...In` operations run the existing streaming and query algorithms on
 caller-owned scratch. Ordinary operations don't reserve bounds, track scratch
@@ -2974,12 +2324,11 @@ high-water counts, as above.
 | 2,000 one-to-one connections | 0.01321 → 0.01521 | 0.01608 → 0.01733 |
 | 1,000 three-member sets | 0.01717 → 0.01963 | 0.01875 → 0.02350 |
 | 400 overlapping strict products | 0.02292 → 0.02229 | 0.02604 → 0.02521 |
-| 200 reopened-scope connections § | 0.09208 → 0.112 | 0.08688 → 0.120 |
+| 200 reopened-scope connections | 0.09208 → 0.112 | 0.08688 → 0.120 |
 | First 1,000 edges of a 5,000 × 5,000 product | 0.04254 → 0.02408 | 0.03408 → 0.03925 |
 | 32 reads of all attributes over 2,000 strict updates | 0.47063 → 0.43629 | 0.39963 → 0.38821 |
 
-In the § row the growable values are from `a484fef` and the fixed values from
-`60cc57e` (Small: 0.226 ms).
+In Small, the reopened row took 0.226 ms with fixed scratch.
 
 Fixed scratch is a guarantee about allocation and ownership, **not a speedup**:
 the reopened input is slower with it. Fixed edge sessions at budget 4096 take
@@ -3012,7 +2361,7 @@ is 176 bytes and the attribute session 696 bytes.
 
 #### Fixed materialization
 
-Measured at commit `eda87c7` (2026-10-31).
+Measured during 0.6.0 development (commit `eda87c7`, Zig 0.17.0, October 2026).
 
 Caller-owned output and scratch cover complete and partial materialization,
 with and without attributes, direct and in sessions. The input IR stays
@@ -3052,22 +2401,300 @@ Selected Fast results with attributes, **observed sizes**:
   roughly 0.0002–0.0043 ms on the others, with its own work and cancellation
   allowance. Pass your own upper bounds or previous counts when memory
   matters.
-- **Off cost:** ordinary lowering's machine code is byte-identical with and
+- **Off:** ordinary lowering's machine code is byte-identical with and
   without fixed materialization in all three builds, and allocation peaks,
-  credits and graph and session sizes are unchanged. Materialized results keep
-  their size: 56 bytes for topology and 176 bytes with attributes in Fast and
-  Small (200 in Safe). Ordinary routes against the version before (commit
-  `772b6fe`), five alternating runs, change in time as a geometric mean (the
-  one-edge nesting input is left out):
+  credits and graph and session sizes are unchanged. Materialized results are
+  56 bytes for topology and 176 bytes with attributes in Fast and Small (200
+  in Safe).
 
-| Build | Attribute materialization | Topology-only materialization | Materialization session `run()` | Edge streaming |
+### Event construction versus Document construction
+
+Measured during 0.6.0 development (Zig 0.17.0, November 2026).
+
+Both routes produce the same graph type and keep connections symbolic. The
+Document route (`IR.parse`) is the default; building the IR directly from DOT
+events is opt-in.
+
+```sh
+zig build bench-ir-events -Doptimize=fast -- --corpus /path/to/generated
+```
+
+The [comparison harness](../bench/ir_event_comparison.zig) uses the 14
+generated files and six built-in shapes of the
+[whole-route benchmark](#whole-route-parse-check-and-build). Run `safe` and
+`small` too; `--case` selects one input, and without `--corpus` only the
+built-in shapes run. The CSV includes source length and hash, graph counts and
+allocation counts.
+
+Each process alternates Document and event construction, with three warm-ups
+and nine timed samples. Two process rounds reverse the order for each input;
+the figures below average the two process medians. Timing covers parsing,
+default validation and graph construction, including Document release on that
+route, but not loading the source or destroying the result. Timing uses
+unwrapped `std.heap.smp_allocator`, with growable and shared-Arena storage.
+
+Three separate memory probes per process include parser scratch,
+active-statement staging, validation scratch, growth, publication and IR
+output. Peaks below are the largest observed **live requested bytes**,
+excluding source, stack state and allocator metadata; they are not RSS. Arena
+capacity is reported separately. Both routes keep the same final IR bytes on
+every input, in every build.
+
+**Time.** Over the 14 generated files (geometric mean, growable storage),
+building from events took 9.0% more time than building through a Document in
+Fast, 11.1% more in Safe and 16.5% more in Small.
+
+Fast, growable storage; the last six rows are the built-in shapes:
+
+| Input | Document ms | Events ms | Document peak MiB | Events peak MiB |
 | --- | ---: | ---: | ---: | ---: |
-| Fast | +0.7% | +2.3% | +0.4% | +0.8% |
-| Safe | -0.5% | +0.6% | -0.1% | +0.9% |
-| Small | -4.2% | +1.8% | +1.5% | -2.7% |
+| nodes | 6.867 | 8.467 | 11.12 | 9.81 |
+| edges | 13.898 | 13.691 | 16.64 | 14.53 |
+| edge_chains | 67.397 | 70.009 | 97.64 | 92.10 |
+| node_attrs | 25.029 | 29.359 | 32.87 | 28.54 |
+| edge_attrs | 27.675 | 29.588 | 29.61 | 25.90 |
+| attr_stmts | 12.056 | 14.557 | 15.93 | 12.12 |
+| subgraphs_flat | 9.719 | 11.129 | 11.93 | 9.62 |
+| subgraphs_nested | 10.547 | 12.761 | 11.94 | 10.06 |
+| subgraph_endpoints | 9.524 | 11.681 | 14.68 | 11.77 |
+| identifiers | 17.460 | 16.398 | 20.81 | 17.82 |
+| comments | 16.410 | 16.067 | 16.64 | 14.53 |
+| ports | 20.640 | 21.479 | 29.96 | 26.41 |
+| minified | 13.713 | 13.920 | 16.64 | 14.53 |
+| mixed | 24.830 | 26.368 | 24.42 | 20.24 |
+| deep_nesting | 4.205 | 6.249 | 12.54 | 21.71 |
+| reopened | 0.223 | 0.262 | 0.29 | 0.20 |
+| strict_reopened | 0.222 | 0.259 | 0.29 | 0.20 |
+| giant_chain | 6.775 | 7.856 | 13.93 | 16.82 |
+| giant_attributes | 14.965 | 15.526 | 11.75 | 13.67 |
+| symbolic_product | 6.929 | 9.644 | 11.12 | 18.76 |
 
-One reopened topology case was +6.6% in Fast in the mixed benchmark program,
-but -3.6% in a separate topology-only program with unchanged loop code.
+Building from events has a lower live peak on every generated file, but not
+on every input. Giant enclosing statements keep their children until they can
+be replayed, so deep nesting, the giant chain and attribute list, and the
+symbolic product can use substantially more memory than Document construction.
+The 50,000 × 50,000 product remains one connection, with no implicit edge
+expansion.
+
+The edge-chain input has 800,000 nodes and 700,000 symbolic connections; built
+from events it makes 185 allocations with growable storage. Large mention and
+connection pools grow in private pages of at most 16,384 records and are copied
+once into the final contiguous graph. That can mean more allocations but fewer
+copied bytes. Construction charges work and checks cancellation for every
+record, including that final copy.
+
+Selected Fast Arena capacities, including unused space and abandoned buffers:
+
+| Input | Document Arena MiB | Events Arena MiB |
+| --- | ---: | ---: |
+| nodes | 34.27 | 24.86 |
+| edges | 37.81 | 51.90 |
+| edge_chains | 234.87 | 306.68 |
+| node_attrs | 90.10 | 81.66 |
+| edge_attrs | 94.47 | 103.56 |
+| subgraph_endpoints | 31.43 | 42.08 |
+| mixed | 90.48 | 69.14 |
+| deep_nesting | 44.22 | 71.62 |
+| giant_chain | 45.79 | 52.45 |
+| symbolic_product | 23.19 | 61.23 |
+
+A lower live peak doesn't guarantee lower Arena capacity: edge attributes, for
+example, peak lower with events but reserve more Arena. Paging changes
+allocation order and fragmentation. Compare both routes with the allocator and
+inputs your application uses.
+
+Partial staging and coverage bookkeeping compile out of complete
+construction.
+
+#### Observers
+
+Measured during 0.6.0 development (commit `dc6f4f4`, Zig 0.17.0, November 2026).
+
+**Off (the default):** with no observer bound, the ordinary builder is
+selected at compile time. Fast and Safe code was byte-identical with and
+without observer support, and retained bytes, live peaks, Arena capacity and
+allocation counts matched exactly.
+
+**On.** A counting observer that selects identifiers, statement heads,
+delimiters and commit extents and keeps no outline entries, Fast build:
+
+| Workload | Event route ms | With observer ms |
+| --- | ---: | ---: |
+| nodes | 8.399 | 9.240 |
+| edges | 13.772 | 14.741 |
+| edge chains | 67.286 | 69.546 |
+| node attributes | 28.527 | 31.230 |
+| subgraph endpoints | 11.652 | 12.870 |
+
+This selection adds 3–10% time with equal live requested peaks. Your outline
+storage and heavier callbacks have their own costs. Each forwarded callback
+costs one more IR work credit and a cancellation check; the parser's metering
+rules don't change.
+
+### Shared-budget event construction
+
+Measured during 0.6.0 development (Zig 0.17.0, November 2026).
+
+```sh
+zig build bench-ir-event-sessions -Doptimize=fast
+zig build bench-ir-event-sessions -Doptimize=safe
+zig build bench-ir-event-sessions -Doptimize=small
+```
+
+The reporter compares one-shot event construction with `Session.run()`, grants
+of 4,096 and of 1, the block scanner, and cancellation intervals of 1 and 64
+under compile-time and run-time policies. Cancellation rows use grants of
+4,096 and attach a counting hook to both phases. Each report takes nine samples
+after six warm-ups, rotating route order; the tables use the median of three
+reports. No observer is attached.
+
+Times include parsing, checking, graph construction and scratch cleanup. Source
+generation and freeing the returned graph are outside the timer. Separate
+untimed runs measure requested allocation peaks and verify retained bytes.
+These are nine small synthetic shapes, not the 14 generated files above.
+
+Fast, milliseconds; the session columns use the scalar scanner:
+
+| Input | One-shot | Grant 4,096 | Grant 1 |
+| --- | ---: | ---: | ---: |
+| 2,000 edges | 0.231 | 0.635 | 1.591 |
+| 2,000 nodes with attributes | 0.484 | 1.612 | 3.831 |
+| 400 reopened subgraphs | 0.208 | 0.526 | 1.182 |
+| 2,000 nested scopes | 0.184 | 0.401 | 0.759 |
+| Concatenated name with a 64 KiB comment | 0.052 | 0.152 | 0.924 |
+| 5,000 × 5,000 symbolic product | 0.732 | 1.901 | 4.491 |
+| Sparse ports | 0.237 | 0.638 | 1.606 |
+| Dense ports | 0.346 | 0.913 | 2.065 |
+| 1,000 eight-node chains with ports | 0.738 | 1.895 | 4.167 |
+
+The long-comment case, scalar scanner, grants of 4,096:
+
+| Build | Session | One-shot | Session / one-shot |
+| --- | ---: | ---: | ---: |
+| Fast | 0.152 ms | 0.052 ms | 2.94× |
+| Safe | 0.192 ms | 0.051 ms | 3.73× |
+| Small | 0.268 ms | 0.082 ms | 3.27× |
+
+Within one grant, a session runs scanner and name-hashing steps in a loop up to
+the remaining grant, polling allowance and IR work limit, stopping at phase
+changes and event handoffs. Credits stay one per step. The fixture is a comment
+inside a concatenated name, not a Unicode-name benchmark.
+
+Sessions are an explicit scheduling choice, not a faster replacement for
+`parse`. One-credit grants return to the caller after each credit, and
+interval-one cancellation can't batch across polls.
+
+**Memory.** Final graph bytes match the one-shot route on every input. For
+2,000 nested scopes the session peak is **893,228** requested bytes against
+893,088 for one-shot (**140 bytes / +0.016%**), and the Arena reserves
+2,351,978 bytes. The other eight shapes stay 0–140 bytes above one-shot.
+
+The nesting stack grows only before an opening brace that may need another
+frame, doubling like ordinary DOT parsing, and is freed before the graph is
+returned; the 2,000-level case reserves 2,048 frames. Copies advance by at most
+64 bytes per credit.
+
+Doubling has a cost: peaks jump just past a growth boundary. In a sweep of 17
+depths from 64 to 20,000, the session peak was 279,104 bytes at depth 513 and
+9,561,488 bytes at depth 20,000, where the Arena reserved 27,634,756 bytes.
+These are temporary capacity and copy costs; retained graph bytes don't change.
+`max_bytes` still bounds peak live requested bytes, including old and new
+buffers. It does not bound allocator-internal Arena retention or process RSS.
+
+The inline session is 4,816 bytes in Fast and Small and 4,984 in Safe, separate
+from the heap figures.
+
+### Fixed-storage event construction
+
+Measured during 0.6.0 development (commit `895dcee`, Zig 0.17.0, November 2026).
+
+Fixed event construction is opt-in; ordinary `IR.parse` still builds through a
+Document. Both routes keep edge sets symbolic.
+
+```sh
+zig build bench-ir-fixed-events -Doptimize=fast -- --corpus /path/to/generated
+```
+
+Repeat with `safe` and `small`; `--case NAME` selects one input. The reporter
+alternates fixed Document → validation → fixed IR with fixed event
+construction, using three warm-ups and nine samples. Allocations, source
+loading and capacity probes are outside timing. The CSV gives total time,
+separate Document-route phases, an optional counting pass, retained bytes,
+scratch, source hash and graph counts. Event construction interleaves scanning,
+checking and building, so its phase columns are zero rather than separate
+passes.
+
+Memory here is the **required caller-owned reservation**, not RSS. Document
+pools and retained IR are counted; parser frames reuse lowering scratch once
+parsing ends. Fixed-event totals include parser, active-statement, validation,
+replay, grouping and lookup scratch. Source bytes, inline call and session
+state, allocator overhead and caller-owned diagnostics and observers are
+excluded on both sides. Construction makes no allocation and no implicit edge
+expansion. Semantic checks, staging, work charges and cancellation polling all
+stay in place.
+
+Over the 14 generated files (geometric mean), with exact-fit reservations:
+
+| Build | Event time versus fixed Document | Event memory versus fixed Document |
+| --- | ---: | ---: |
+| fast | +1.4% | -26.5% |
+| safe | +1.7% | -26.5% |
+| small | +3.4% | -26.5% |
+
+The effect depends on the input. Small, exact-fit reservations:
+
+| Input | Events ms | Fixed Document ms | Event peak MiB |
+| --- | ---: | ---: | ---: |
+| nodes | 11.163 | 8.914 | 7.49 |
+| edges | 19.541 | 22.300 | 11.30 |
+| edge chains | 99.533 | 99.495 | 71.32 |
+| node attributes | 51.950 | 47.144 | 21.22 |
+| subgraph endpoints | 15.135 | 12.459 | 10.83 |
+| dense ports | 28.095 | 29.532 | 18.78 |
+| mixed | 41.528 | 40.397 | 16.97 |
+| deep nesting, 50,000 levels | 5.964 | 4.574 | 15.76 |
+| giant chain, 100,000 nodes | 8.809 | 9.441 | 14.35 |
+| 50,000 × 50,000 symbolic product | 10.521 | 8.479 | 15.88 |
+
+Flat statement staging is reused; giant statements must stay staged until they
+can be replayed safely. Avoiding a Document therefore doesn't guarantee lower
+memory or faster construction: deep nesting reserves 10.87 MiB through a
+Document and 15.76 MiB from events, and the symbolic product 9.77 and
+15.88 MiB. The product remains one symbolic connection, not 2.5 billion edges.
+
+Sizing is an explicit choice. Across the same generated files:
+
+| Reservation | Event memory versus fixed Document |
+| --- | ---: |
+| Exact counts and observed high-water scratch | -26.5% |
+| Twice those counts | -14.9% |
+| Count-derived graph and scratch bounds | +24.2% |
+
+`parseBounds` deliberately covers whole-input staging. It does not reserve
+anything automatically, and can cost substantially more than an application
+budget or previous peaks from the same constructor. In the ordinary edges case,
+exact reservations are 15.50 / 11.30 MiB (Document / events); bounds reserve
+33.66 / 33.28 MiB. Counting is not free either: in Fast, `measureIn` takes
+2.978 ms there. If you need that pass first, add it to construction:
+13.926 / 12.534 ms for Document / events. Callers with earlier counts or
+explicit limits don't pay it.
+
+**Partial bookkeeping.** A separate Fast probe uses identical valid input with
+complete and partial constructors, reserving the larger one-shot or session
+scratch peak for each. Flat 2,000-edge input adds 40 scratch bytes when partial
+bookkeeping is selected (224 → 264 B); 2,000 nested scopes add 72,040 B, and
+the 10,000-node symbolic-set input adds 280,056 B. Recovery records follow the
+active statement, not the whole flat file. On a broken 2,000-edge input with 40
+bad attribute statements, partial fixed events keep later edges and use
+234,032 B of graph plus scratch. No storage failure publishes a partial graph.
+
+**Sessions.** On nine small valid shapes with cancellation at interval one in
+both stages, complete Small sessions cost 2.20×, 2.19× and 4.42× direct
+cancellable event construction for `run()`, grants of 4,096 and one-credit
+grants. The fixed route removes allocations, not the scheduling and checkpoint
+work. Exact scratch counts can differ between one-shot and session
+construction; use peaks from the same constructor. Fixed storage doesn't relax
+metering or cancellation.
 
 ## Cost of opt-in features
 
@@ -3076,8 +2703,8 @@ The compile-time-settings figures here were measured during 0.5.0 development,
 on the same machine, and weren't re-run for the release:
 
 - **Off:** with compile-time settings, no measurable change (−1.0% to +0.5%
-  across scanners, storage and both builds). Profiles with run-time settings
-  weren't compared with the version before this feature.
+  across scanners, storage and both builds). The off cost with run-time
+  settings wasn't measured.
 - **On:** parsing is a few percent slower. Scalar scanner, Fast build:
 
 | Input | Fixed buffers | Growing buffers |
@@ -3104,19 +2731,25 @@ the labels. It hasn't been timed yet.
 | Attribute string checks (unreleased) | Same profile type; identical machine code | Each checked value can be read again; no extra allocation | [Attribute string processing](#attribute-string-processing) |
 | Early outline events (unreleased) | Identical machine code; no storage | One credit per extra callback | [Early outline events](#early-outline-events) |
 | Unfinished-token previews (unreleased) | Identical machine code | 16 bytes per event session; callbacks depend on the budget | [Unfinished-token previews](#unfinished-token-previews) |
+| Delimiter events, commit extents and coverage (unreleased) | Same memory, session sizes and cancel checks | One credit per delimiter; 24 or 40 bytes per event session | [Delimiter events, commit extents and coverage](#delimiter-events-commit-extents-and-coverage) |
 | Graph IR (unreleased) | Identical machine code when unused | Lowering time and memory | [Lowering a Document](#lowering-a-document) |
+| Typed and custom value reads (unreleased) | Identical machine code when unused | Code for each read you call; no allocation | [Typed value reads](#typed-value-reads) |
+| Graphviz attribute reads (unreleased) | Identical code when unused | No allocation; fixed-size sessions | [Numeric Graphviz attributes](#numeric-graphviz-attributes) |
+| Label port lookup (unreleased) | Identical machine code | Some construction time; no allocation per lookup | [Label port lookup](#label-port-lookup) |
 | Partial IR (unreleased) | No work in complete lowering | 32 bytes per gap; slower known/unknown lookups | [Partial IR](#partial-ir) |
 | Folded attributes (unreleased) | Topology-only output runs no folding code | Builds winning values once; faster repeated reads | [Streaming and materializing edges](#streaming-and-materializing-edges) |
-| Materialized adjacency (unreleased) | Default `.none`; timing changes up to +3.8% | Rows take exact extra memory and build time | [Optional materialized adjacency](#optional-materialized-adjacency) |
+| Materialized adjacency (unreleased) | Default `.none`; nothing built | Rows take exact extra memory and build time | [Optional materialized adjacency](#optional-materialized-adjacency) |
 | IR query indexes (unreleased) | Identical machine code | Extra arrays and lowering time; much faster `hasEdge` | [Optional query indexes](#optional-query-indexes) |
-| IR sessions (unreleased) | Direct calls don't use them | Slower than direct; bounded steps and cancellation | [Resumable sessions](#resumable-sessions) |
+| IR sessions (unreleased) | Direct calls without metering or cancellation don't use them | Slower than direct; bounded steps and cancellation | [Resumable sessions](#resumable-sessions) |
 | Fixed IR storage (unreleased) | Ordinary calls do no sizing | No allocator calls; reservation can exceed use | [Fixed storage](#fixed-storage) |
+| Building the IR from events (unreleased) | `IR.parse` builds through a Document | More time on most inputs; often a lower live peak, not always | [Event construction versus Document construction](#event-construction-versus-document-construction) |
+| Event observers (unreleased) | Ordinary builder; identical Fast and Safe code | 3–10% more time with a counting observer | [Observers](#observers) |
 
 ## How these were measured
 
 - **Machine:** Apple M4 Pro, 14 CPU cores, 48 GiB RAM, native aarch64 macOS
-  27.0 (26A428). The CPU was not pinned and its speed was not fixed. Every
-  section was measured on this machine.
+  (27.0, 26A428, for the 0.5.0 sections). The CPU was not pinned and its speed
+  was not fixed. Every section was measured on this machine.
 - **Builds:** the 0.5.0 sections used Zig 0.16.0, `ReleaseFast` and
   `ReleaseSafe`. Unreleased sections used Zig 0.16.0 or Zig 0.17.0 as each
   section says, and often `ReleaseSmall` or `small` too.
@@ -3126,7 +2759,7 @@ the labels. It hasn't been timed yet.
   each run reports the median of its own timed rounds. The order of scanners
   and builds alternated between repeats, and no runs were thrown away.
   Unreleased sections say how many process runs they used (from two to nine),
-  usually alternating the compared versions.
+  usually alternating the compared variants.
 - **Rounding:** numbers are rounded as the benchmark programs print them. DOT
   speeds in the 0.5.0 sections are worked out from the source size and the
   time, rather than copied from the programs' MiB/s output.
@@ -3142,16 +2775,23 @@ round does several operations, the time shown is per operation:
 | `bench-markup` | 5 rounds | 9 | 16 |
 | `bench-composition` | 3 rounds | 9 | 10 |
 | `bench-identifiers` | 3 rounds | 9 | 4 |
+| `bench-linking` | 3 rounds | 15 | 4 |
 | `bench-metering` | 2 rounds | 7 | 4 |
 | `bench-previews` | 2 rounds | 7 | 8 |
+| `bench-event-boundaries` | 2 rounds | 7 | 4 |
 | `bench-string` | 2 batches | 7 | at least 1,000 calls |
 | `bench-string-sessions` | 2 batches | 7 | at least 100 calls |
 | `bench-logical-strings` | 2 batches | 5 | at least 100 calls |
 | `bench-string-integration` | 3 rounds | 9 | 3 |
 | `bench-string-passthrough` | 2 rounds | 9 | at least 128 calls |
-| `bench-ir`: lowering, attributes, bulk attributes | 2 rounds | 9 | 1 |
-| `bench-ir`: values | 3 rounds | 9 | 1 |
-| `bench-ir-pipeline` | 3 rounds | 9; 3 separate memory probes | 1 |
+| `bench-ir` (lowering, attributes, bulk attributes) and `bench-ir-materialized` | 2 rounds | 9 | 1 |
+| `bench-ir` (values) | 3 rounds | 9 | 1 |
+| `bench-ir-pipeline`, `bench-ir-events` | 3 rounds | 9; 3 separate memory probes | 1 |
+| `bench-ir-fixed-events` | 3 rounds | 9 | 1 |
+| `bench-ir-event-sessions` | 6 rounds | 9 | 1 |
+| `bench-ir-reads`, `bench-ir-custom-reads`, `bench-ir-graphviz` | 2 rounds | 9 | at least 64 reads |
+| `bench-ir-enum` | 2 rounds | 9 | 2,048 × 128 lookups |
+| `bench-ir-label-ports` | construction: 10 ms | construction: as many as fit in 20 ms; lookups: as many as fit in 25 ms | lookups: 8 |
 | `bench-ir-partial` | at least 100 ms, then 2 rounds | 9 | 1 |
 | `bench-ir-partial-edges` | at least 100 ms | 9 | 1 |
 | `bench-ir-sessions` | 12 rounds | 15 | 1 |
@@ -3163,7 +2803,9 @@ round does several operations, the time shown is per operation:
 | `bench-ir-adjacency` | 3 rounds | 9 | 1 |
 
 The string benchmarks repeat each call many times per batch (more for shorter
-inputs) and report the time per call.
+inputs) and report the time per call. Several numbers on this page come from
+custom runs of these programs (more processes, longer warm-ups); each section
+says so.
 
 **What isn't timed:** building the test input, reading files, and storing or
 printing diagnostics. Diagnostics are counted but thrown away. Fixed-buffer
@@ -3227,7 +2869,7 @@ The other benchmarks cover both scanners where it matters.
 | `bench-cancellation` (unreleased) | Cancellation intervals for both parsers | |
 | `bench-metering` (unreleased) | DOT and markup parsing: default, tiny and batched budgets, cancellation, run-time settings | |
 | `bench-identifiers` (unreleased) | Checked against parser-recognized names in an event-only index | |
-| `bench-linking` (unreleased) | Default parsing with lexer/name helpers linked, each in a separate program; CSV | |
+| `bench-linking` (unreleased) | Default parsing with lexer or name helpers linked, each in a separate program; CSV | |
 | `bench-previews` (unreleased) | Unfinished-token previews: time, callbacks, credits, session size | |
 | `bench-event-boundaries` (unreleased) | DOT delimiters, commit extents and coverage: time, callbacks, credits and session size; CSV | |
 | `bench-string` (unreleased) | Standalone exact, ASCII-insensitive, Unicode and custom checks | `--csv` |
@@ -3237,8 +2879,8 @@ The other benchmarks cover both scanners where it matters.
 | `bench-string-passthrough` (unreleased) | Real DOT quote scanning, then simulated string checks | |
 | `bench-ir` (unreleased) | IR lowering, expansion, attributes, values and bulk attributes (four programs, one after another) | |
 | `bench-ir-pipeline` (unreleased) | Parse/check/lower phase times, whole-route live peaks, growth and Arena capacity; CSV | `--corpus PATH`, `--case NAME` |
-| `bench-ir-events` (unreleased) | Whole-route Document/event construction time, live peaks and Arena capacity; CSV | `--corpus PATH`, `--case NAME` |
-| `bench-ir-fixed-events` (unreleased) | Fixed Document/event construction, exact/bounded/roomy reservations, counting cost and total memory; CSV | `--corpus PATH`, `--case NAME` |
+| `bench-ir-events` (unreleased) | Whole-route Document and event construction: time, live peaks and Arena capacity; CSV | `--corpus PATH`, `--case NAME` |
+| `bench-ir-fixed-events` (unreleased) | Fixed Document and event construction: exact, bounded and roomy reservations, counting cost and total memory; CSV | `--corpus PATH`, `--case NAME` |
 | `bench-ir-event-sessions` (unreleased) | One-shot event construction against shared-budget sessions: time, memory, allocations and credits; CSV | |
 | `bench-ir-materialized` (unreleased) | Folded attributes against compact reads | |
 | `bench-ir-partial` (unreleased) | Partial IR lowering, lookups, mentions and pair queries | `--attributes-only` |
@@ -3248,14 +2890,17 @@ The other benchmarks cover both scanners where it matters.
 | `bench-ir-edge-sessions` (unreleased) | Direct against resumable edge streaming | |
 | `bench-ir-query-sessions` (unreleased) | Direct against resumable `hasEdge` and membership queries | |
 | `bench-ir-attribute-sessions` (unreleased) | Direct against resumable attribute lookups and reads | |
-| `bench-ir-reads` (unreleased) | Typed reads, bounded reads, sessions and conversion of owned text | |
-| `bench-ir-custom-reads` (unreleased) | Both custom reader forms, bounded calls and sessions compared with a manual scalar loop | |
-| `bench-ir-enum` (unreleased) | Direct and sorted incremental tag matching | |
+| `bench-ir-reads` (unreleased) | Typed reads, bounded reads, sessions and conversion of owned text; CSV | |
+| `bench-ir-custom-reads` (unreleased) | Both custom reader forms, bounded calls and sessions compared with a manual scalar loop; CSV | |
+| `bench-ir-enum` (unreleased) | Direct and sorted incremental tag matching; CSV | |
+| `bench-ir-graphviz` (unreleased) | Numeric and enum Graphviz reads against manual lookup and conversion; CSV | |
+| `bench-ir-label-ports` (unreleased) | Retained-label construction cost with and without ports, and port lookups | |
 | `bench-ir-query-indexes` (unreleased) | Optional query indexes: lowering, memory, repeated queries | |
 | `bench-ir-adjacency` (unreleased) | Optional adjacency: building, walking, memory | |
 | `bench-ir-fixed` (unreleased) | Fixed-storage lowering: sizing, allocator calls, memory, time | |
 | `bench-ir-fixed-queries` (unreleased) | Fixed scratch for streaming and queries | |
 | `bench-ir-fixed-materialization` (unreleased) | Growable against fixed materialization | |
+| `test-phase-memory` (unreleased) | Tests the requested-byte and Arena accounting that several IR benchmarks use (also part of `zig build test`) | |
 | `perf-string` (unreleased) | Compares string benchmarks against a Git revision; see below | see below |
 | `string-size-probes` (unreleased) | Installs the Wasm size probes | |
 | `check-wasm` (unreleased) | Runs the Wasm probes and checks which keep the folding table (needs Node) | |
@@ -3266,10 +2911,12 @@ and validation measurements, but not the `--scopes-only` and `--graphviz-only`
 runs, which need their option. `--rules-only` runs only the name and reference
 checks; `--validation-only` runs those plus the encoding checks and validation
 with cancel checks. `--csv` prints machine-readable rows.
-`bench-ir-partial -- --attributes-only` runs only the attribute reads. Other
-benchmark steps don't take options: `zig build` doesn't pass arguments to them.
-`-Dstring-default-only=true` compiles only the default paths of
-`bench-string-integration`.
+`bench-ir-partial -- --attributes-only` runs only the attribute reads.
+The generated files for `--corpus` (`<case>_M.dot`, about 100,000 statements
+each) aren't in the repository; without `--corpus`, those three steps run their
+built-in shapes only. Other benchmark steps don't take options: `zig build`
+doesn't pass arguments to them. `-Dstring-default-only=true` compiles only the
+default paths of `bench-string-integration`.
 
 `bench-policy` warms each case for at least 150 ms and averages four parses per
 sample, because two short warm-up parses didn't reliably settle the first case.
@@ -3351,9 +2998,13 @@ sizes.
   overrides and sessions bound to settings
 - [resumable_graph.zig](../examples/resumable_graph.zig): lowering a Document
   into the IR in bounded steps
+- [resumable_query.zig](../examples/resumable_query.zig): pausing an
+  edge-existence query without expanding edges
 - [fixed_graph.zig](../examples/fixed_graph.zig): IR storage you own
 - [fixed_edge_stream.zig](../examples/fixed_edge_stream.zig): streaming edges
   with scratch you own
+- [materialized_attributes.zig](../examples/materialized_attributes.zig):
+  folding edge attributes once, then reading them directly
 - [graph_adjacency.zig](../examples/graph_adjacency.zig): building adjacency
   only when you ask for it
 

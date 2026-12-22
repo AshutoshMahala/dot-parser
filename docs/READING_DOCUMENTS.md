@@ -6,6 +6,19 @@ the file says, in the order it says it. This page shows how to read each part.
 All the reading functions are cheap and allocate nothing. They return small
 values that point into your source text.
 
+| You want to… | Section |
+| --- | --- |
+| know the graph kind, name and encoding | [The document header](#the-document-header) |
+| turn a name or value into text | [Names: spelling versus value](#names-spelling-versus-value) |
+| visit every statement in order | [Statements](#statements) |
+| read a node and its port | [Nodes and ports](#nodes-and-ports) |
+| visit every edge, including chains and subgraph ends | [Edges](#edges) |
+| read `key=value` pairs | [Attributes](#attributes) |
+| walk subgraphs and what is inside them | [Subgraphs](#subgraphs) |
+| compare or hash names without decoding them | [Comparing and indexing names](#comparing-and-indexing-names) (unreleased) |
+| keep and read comments | [Comments](#comments) |
+| get unique nodes or final attributes | [What you work out yourself](#what-you-work-out-yourself) |
+
 ## The document header
 
 | Field | Meaning |
@@ -44,92 +57,19 @@ Decoding only undoes DOT's quoting. It does not turn `\n` into a newline,
 expand HTML entities, or convert numbers. It also doesn't check that text is
 valid UTF-8. That is an optional check in [settings](POLICIES.md#optional-checks).
 
-If you need the decoded size first,
-`try dot.identifier.decodedLen(document.text(range))` gives it for UTF-8 input.
-For other encodings, use `dot.identifier.ForEncoding(actual).decodedLen`.
+Two more ways to read a value:
 
-To read a value one character at a time, each with its position in your
-source, use `dot.identifier.LogicalReader(actual)` (unreleased). It reads one
-name you choose, with a small fixed state and no buffer. Unlike decoding, it
-requires valid text in the source encoding, and it stops at an HTML-like part
-instead of returning its inside as text. See
-[logical readers](STRINGS.md#logical-readers).
+- **Its size first.** `try dot.identifier.decodedLen(document.text(range))`
+  gives the decoded size for UTF-8 input. For other encodings, use
+  `dot.identifier.ForEncoding(actual).decodedLen`.
+- **One character at a time** (unreleased). `dot.identifier.LogicalReader(actual)`
+  reads one name you choose, with each character's position in your source, a
+  small fixed state and no buffer. Unlike decoding, it requires valid text in
+  the source encoding, and it stops at an HTML-like part instead of returning
+  its inside as text. See [logical readers](STRINGS.md#logical-readers).
 
-### Comparing and indexing names
-
-> **Unreleased.** Not in 0.5.0.
-
-`a`, `"a"` and `"a" + ""` name the same node. You can compare or hash their
-values without decoding them into a buffer:
-
-```zig
-const same = try document.identifiersEqual(first_range, second_range);
-const hash = try document.hashIdentifier(first_range);
-```
-
-- The document functions check that each range is one whole name inside the
-  document, and read it in the document's encoding.
-- For a name you have as UTF-8 bytes, use `dot.identifier.eql(a, b)` and
-  `dot.identifier.hash(raw)`. They check that each one is a whole DOT name.
-  `dot.identifier.ForEncoding(actual)` has the same functions for UTF-16 and
-  UTF-32 text.
-- In UTF-16 and UTF-32, a name hashes the same as its UTF-8 value, and a
-  broken character gives `error.InvalidIdentifier`, as decoding does. In UTF-8,
-  bytes that aren't valid UTF-8 are compared as they are, without an error.
-- Equal names have equal hashes, but different names can have the same hash
-  too, so compare the names after a hash match. Don't store hashes on disk,
-  and don't rely on them against keys chosen by an attacker.
-- Decoded names are compared exactly: no case folding, no Unicode
-  normalization and no number conversion (`01` and `1` differ). `\n` stays two
-  characters, as in decoding.
-- The work grows with the length of the names and happens only when you call
-  these functions. Nothing is cached in the document.
-
-#### Names already recognized by the parser
-
-Names that come from the parser, through [events](EVENTS.md) or document
-views, have already been checked. `fromName` uses them without checking the
-spelling again:
-
-```zig
-// Default UTF-8 profile; dispatch on source_info.encoding for native input.
-const first_name = document.nodeReference(document.nodes[0].reference).?.name();
-const second_name = document.nodeReference(document.nodes[1].reference).?.name();
-const first = dot.identifier.fromName(document.source, first_name);
-const second = dot.identifier.fromName(document.source, second_name);
-const hash = try first.hash();
-const same = try first.eql(second);
-```
-
-- A `dot.Name` is an 8-byte handle (a start and a length) for a name the
-  parser recognized. Document views give you one: `name()` on a node
-  reference, `keyName()` and `valueName()` on an attribute pair, `firstName()`
-  and `secondName()` on a port, and `recognizedName()` on a scope. You can keep
-  these small handles and call `fromName` only when you need the value.
-- `fromName(source, name)` returns a `dot.identifier.Parsed`: just the name's
-  bytes, borrowed from `source`, with `hash()` and `eql()`. It doesn't
-  allocate, decode or cache anything.
-- A plain `Span`, including an unfinished
-  [preview](EVENTS.md#unfinished-token-previews), is a different type, so you
-  can't pass one by mistake. For a span you made yourself, use
-  `try dot.identifier.check(source, span)`. It checks that the span is one
-  whole name (not that it belongs to a document) and returns a `Name`.
-- Keep the source alive, unchanged and in its original encoding. Using a name
-  with another source, or building a `Name` or `Parsed` value by hand, breaks
-  these rules, and the library can't always tell. It does check that a name
-  lies inside the source, and panics if not, in every build. It can't notice
-  a source of the same size that has changed, or the wrong encoding.
-- Being recognized by the parser doesn't mean the text is valid Unicode. For
-  UTF-16 and UTF-32, `hash()` and `eql()` still decode the text and return
-  `error.InvalidIdentifier` for a broken character. For UTF-8, the bytes are
-  used as they are.
-
-For UTF-16 or UTF-32 input, use
-`dot.identifier.ForEncoding(actual).fromName(source, name)` with the source's
-encoding: `document.source_info.encoding`, or
-`begin_document.source_info.encoding` with events. Both names given to `eql`
-must use the same encoding. See
-[indexing names from events](EVENTS.md#indexing-recognized-names).
+To compare two names, or use them as keys, see
+[comparing and indexing names](#comparing-and-indexing-names).
 
 ## Statements
 
@@ -140,10 +80,10 @@ Each one is a tagged union. You switch on its kind:
 | --- | --- | --- |
 | `a;` or `a [color=red];` | `.node` | `reference` (the node) and `attributes` |
 | `a -> b;` | `.edge` | `left`, `operator`, `operator_range` (where the operator is written), `right`, `attributes` |
-| `a -> b -> c;` | `.edge_chain` | `first` (the first edge) and the rest of the chain |
+| `a -> b -> c;` | `.edge_chain` | `first` (the first edge) and `links` (the rest; see [Edges](#edges)) |
 | `subgraph s { ... }` or `{ ... }` | `.subgraph` | the subgraph's id |
 | `rankdir = LR;` | `.assignment` | `key` and `value` |
-| `node [shape=box];` | `.attribute_statement` | `target` (`.graph`, `.node` or `.edge`) and `attributes` |
+| `node [shape=box];` | `.attribute_statement` | `target` (`.graph`, `.node` or `.edge`), `keyword` (where the keyword is written) and `attributes` |
 
 Statements inside a subgraph are in the same list. They come right after the
 subgraph's own statement, so a simple loop never misses nested content. To
@@ -195,7 +135,7 @@ while (edges.next()) |edge| {
 
 `a -> { b c }` is kept as one edge to a subgraph. It is **not** expanded into
 `a -> b` and `a -> c`. You can expand it yourself by visiting the subgraph's
-nodes (see below).
+nodes (see [Subgraphs](#subgraphs)).
 
 If you are walking statements and meet an `.edge_chain`, use
 `document.edgeLinkCount(chain)` to count the edges after the first, and
@@ -261,7 +201,8 @@ To know which scope each statement is in while walking the full list, call
 ```zig
 var statements = document.statements();
 while (statements.nextScoped()) |item| {
-    // item.statement is the statement; item.scope is the scope it is in.
+    // item.statement is the statement, item.scope the scope it is in,
+    // and item.id the statement's id.
     _ = item;
 }
 ```
@@ -276,21 +217,81 @@ Keep in mind:
 See the [subgraphs example](../examples/subgraphs.zig) and the
 [subgraph endpoints example](../examples/subgraph_endpoints.zig).
 
-## What you work out yourself
+## Comparing and indexing names
 
-The document records the file. These questions need decisions that depend on
-your program, so they are left to you:
+> **Unreleased.** Not in 0.5.0.
 
-- **Which nodes exist?** Decode node names and remove duplicates.
-- **What are a node's final attributes?** Apply `node [...]` defaults and
-  subgraph scoping in the order you need.
-- **Which node pairs does `a -> { b c }` connect?** Walk the subgraph's
-  `nodeReferences(.recursive)`.
-- **What does a port mean?** Look at the node's shape or label.
+`a`, `"a"` and `"a" + ""` name the same node. You can compare or hash their
+values without decoding them into a buffer:
 
-(unreleased) The optional [semantic graph](IR.md) answers the first three for
-you: it merges nodes by name, applies defaults and later statements to find
-each attribute's value, and expands edges to subgraphs when you ask.
+```zig
+const same = try document.identifiersEqual(first_range, second_range);
+const hash = try document.hashIdentifier(first_range);
+```
+
+- The document functions check that each range is one whole name inside the
+  document, and read it in the document's encoding.
+- For a name you have as UTF-8 bytes, use `dot.identifier.eql(a, b)` and
+  `dot.identifier.hash(raw)`. They check that each one is a whole DOT name.
+  `dot.identifier.ForEncoding(actual)` has the same functions for UTF-16 and
+  UTF-32 text.
+- In UTF-16 and UTF-32, a name hashes the same as its UTF-8 value, and a
+  broken character gives `error.InvalidIdentifier`, as decoding does. In UTF-8,
+  bytes that aren't valid UTF-8 are compared as they are, without an error.
+- Equal names have equal hashes, but different names can have the same hash
+  too, so compare the names after a hash match. Don't store hashes on disk,
+  and don't rely on them against keys chosen by an attacker.
+- Decoded names are compared exactly: no case folding, no Unicode
+  normalization and no number conversion (`01` and `1` differ). `\n` stays two
+  characters, as in decoding.
+- The work grows with the length of the names and happens only when you call
+  these functions. Nothing is cached in the document.
+
+### Names already recognized by the parser
+
+Names that come from the parser, through [events](EVENTS.md) or document
+views, have already been checked. `fromName` uses them without checking the
+spelling again:
+
+```zig
+// Default UTF-8 profile; dispatch on source_info.encoding for native input.
+const first_name = document.nodeReference(document.nodes[0].reference).?.name();
+const second_name = document.nodeReference(document.nodes[1].reference).?.name();
+const first = dot.identifier.fromName(document.source, first_name);
+const second = dot.identifier.fromName(document.source, second_name);
+const hash = try first.hash();
+const same = try first.eql(second);
+```
+
+- A `dot.Name` is an 8-byte handle (a start and a length) for a name the
+  parser recognized. Document views give you one: `name()` on a node
+  reference, `keyName()` and `valueName()` on an attribute pair, `firstName()`
+  and `secondName()` on a port, and `recognizedName()` on a scope. You can keep
+  these small handles and call `fromName` only when you need the value.
+- `fromName(source, name)` returns a `dot.identifier.Parsed`: just the name's
+  bytes, borrowed from `source`, with `hash()` and `eql()`. It doesn't
+  allocate, decode or cache anything.
+- A plain `Span`, including an unfinished
+  [preview](EVENTS.md#unfinished-token-previews), is a different type, so you
+  can't pass one by mistake. For a span you made yourself, use
+  `try dot.identifier.check(source, span)`. It checks that the span is one
+  whole name (not that it belongs to a document) and returns a `Name`.
+- Keep the source alive, unchanged and in its original encoding. Using a name
+  with another source, or building a `Name` or `Parsed` value by hand, breaks
+  these rules, and the library can't always tell. It does check that a name
+  lies inside the source, and panics if not, in every build. It can't notice
+  a source of the same size that has changed, or the wrong encoding.
+- Being recognized by the parser doesn't mean the text is valid Unicode. For
+  UTF-16 and UTF-32, `hash()` and `eql()` still decode the text and return
+  `error.InvalidIdentifier` for a broken character. For UTF-8, the bytes are
+  used as they are.
+
+For UTF-16 or UTF-32 input, use
+`dot.identifier.ForEncoding(actual).fromName(source, name)` with the source's
+encoding: `document.source_info.encoding`, or
+`begin_document.source_info.encoding` with events. Both names given to `eql`
+must use the same encoding. See
+[indexing names from events](EVENTS.md#indexing-recognized-names).
 
 ## Comments
 
@@ -361,11 +362,26 @@ comments.
 - This doesn't return whitespace or separators, so you can't rebuild the file
   exactly from the tokens.
 
+## What you work out yourself
+
+The document records the file. These questions need decisions that depend on
+your program, so they are left to you:
+
+- **Which nodes exist?** Decode node names and remove duplicates.
+- **What are a node's final attributes?** Apply `node [...]` defaults and
+  subgraph scoping in the order you need.
+- **Which node pairs does `a -> { b c }` connect?** Walk the subgraph's
+  `nodeReferences(.recursive)`.
+- **What does a port mean?** Look at the node's shape or label.
+
+(unreleased) The optional [semantic graph](IR.md) answers the first three for
+you: it merges nodes by name, applies defaults and later statements to find
+each attribute's value, and expands edges to subgraphs when you ask.
+
 ## Unfinished files
 
-> By default, a failed parse returns no document.
-
-Editors can keep the finished part of a DOT file after an error. See
+By default, a failed parse returns no document. Editors can keep the finished
+part of a DOT file after an error. See
 [Using it in an editor](EDITORS.md#keep-the-finished-part-of-a-dot-file).
 
 ## Lifetimes

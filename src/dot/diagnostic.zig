@@ -131,10 +131,9 @@ pub const Sequence = struct {
 /// The diagnostic registry.
 ///
 /// Each current code is unique, documented here, and covered by registry
-/// tests (R-DIAG-005). A code names one *condition*; where in the grammar
-/// it occurred travels in the typed payload (`ParseContext`), never in the
-/// identity. During experimental 0.x development, codes and payload enums
-/// may change; obsolete entries are removed, not retained for replay.
+/// tests (R-DIAG-005). A code names one *condition*. The typed payload
+/// (`ParseContext`) records where in the grammar it occurred. Codes and
+/// payload enums are part of the stable public Zig API starting with 0.6.0.
 pub const Code = enum {
     /// E.Syntax.Byte.003 (INVALID) — a byte that cannot start or continue
     /// any DOT token here, including NUL inside a quoted identifier.

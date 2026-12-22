@@ -17,6 +17,19 @@ For your own checks on attribute values, see
 > **Available since 0.4.0.** `markup_parser` is included in the same package
 > as `dot_parser`.
 
+| I want to… | Read |
+| --- | --- |
+| Check a Graphviz label | [Check a label](#check-a-label), then [Graphviz vocabulary](#graphviz-vocabulary) |
+| Parse my own markup and read the tree | [Two modes](#two-modes), [Parse and read a fragment](#parse-and-read-a-fragment) |
+| Turn checks on or off | [Validate](#validate), [Settings](#settings) |
+| Understand a failed parse | [When parsing fails](#when-parsing-fails) |
+| Check a piece of a larger file, such as a label in a DOT file | [Parsing part of a larger file](#parsing-part-of-a-larger-file) |
+| Check thousands of small fragments | [Checking many fragments](#checking-many-fragments) |
+| Use fixed memory, or parse in small steps | [Fixed memory, counting, and small steps](#fixed-memory-counting-and-small-steps) |
+| Accept input from strangers | [Untrusted input](#untrusted-input) |
+| Show an outline while someone types | [Partial results for editors](#partial-results-for-editors) |
+| Find the table cell an edge port names, in the graph layer | [Label port eligibility](#label-port-eligibility) (unreleased) |
+
 ## Add the module
 
 ```zig
@@ -26,6 +39,37 @@ exe.root_module.addImport("markup_parser", dot_parser.module("markup_parser"));
 
 You can import `markup_parser` without `dot_parser`. Neither depends on the
 other.
+
+## Check a label
+
+`parseAndValidate` parses a fragment and runs the checks in one call. By
+default it checks [Graphviz's label rules](#graphviz-vocabulary):
+
+```zig
+const markup = @import("markup_parser");
+
+const Labels = markup.Profile(.{ .policy = markup.presets.untrusted });
+const source = "<TABLE><TR><TD>Hello</TD></TR></TABLE>";
+
+var bag = markup.GrowableDiagnosticBag.init(allocator, .{});
+defer bag.deinit();
+var result = try Labels.parseAndValidate(allocator, .{ .bytes = source, .origin = 0 }, bag.sink(), .{});
+defer result.deinit();
+
+if (!result.documentValid()) {
+    // Show bag.items() to the user.
+}
+```
+
+- `.origin` is where the fragment starts in a larger file, so that positions
+  point into that file. Use 0 when the fragment is the whole input. See
+  [parsing part of a larger file](#parsing-part-of-a-larger-file).
+- `documentValid()` is true only when parsing succeeded and every check that is
+  on ran fully and found no errors.
+- `result.parse.document` is the tree, if parsing succeeded. The other result
+  fields are described in [checking many fragments](#checking-many-fragments).
+- `markup.presets.untrusted` adds [size limits](#untrusted-input). To print the
+  bag, see [printing diagnostics](ERRORS.md#printing-diagnostics).
 
 ## What it understands
 
@@ -169,9 +213,10 @@ const checked = Strict.validate(allocator, &document, bag.sink(), .{});
 
 - Turning on one check never turns on another. A check that is off was not
   run; it didn't pass.
-- `checked.validity` is `.valid`, `.invalid` or `.unknown` (when checking
-  stopped early or couldn't cover everything). `checked.errors` and
-  `checked.warnings` count findings.
+- `checked.validity` is `.invalid` once any error is found, however far
+  checking got, and `.unknown` when checking stopped early or couldn't cover
+  everything. Accept a result only when `completion` is also `.complete` (see
+  below). `checked.errors` and `checked.warnings` count findings.
 - Validation never changes the tree.
 - `invalid_encoding` checks names, values, text, comments and CDATA, using the
   file's encoding: UTF-8 by default, or ASCII, UTF-16 or UTF-32. Whether it ran
@@ -181,6 +226,21 @@ const checked = Strict.validate(allocator, &document, bag.sink(), .{});
 - `validateIn` does the same without an allocator. It needs a small scratch
   array only for duplicate checking; `markup.requiredValidationScratch(&document)`
   tells you how big.
+
+`checked.completion` says whether checking finished:
+
+| `completion` | Meaning |
+| --- | --- |
+| `.complete` | Every check that is on ran to the end. |
+| `.incomplete` | Some part couldn't be checked, such as the inside of an unknown Graphviz element or an unfinished tree. The value is the first such byte offset. Later parts may still have been checked, so this isn't a place to resume from. |
+| `.error_stopped` | Stopped at the first error, because `on_error = .fail_fast`. |
+| `.storage_exhausted` | The fixed scratch array was too small. The value is how many entries are needed. |
+| `.out_of_memory` | The allocator ran out of memory. |
+| `.source_limit` | When checking [source text without a tree](#checking-a-fragment-that-failed-to-parse): the input is longer than `limits.max_source_bytes`. |
+| `.invalid_scope` | `validateScope`: the range you passed doesn't fit the source. |
+| `.unsupported_encoding` | This profile can't read the document's [encoding](ENCODINGS.md). |
+| `.cancelled` | You cancelled it. |
+| `.diagnostic_stopped` | The bag asked to stop, for example because it was full. |
 
 ## Graphviz vocabulary
 
@@ -203,15 +263,11 @@ const Labels = markup.Profile(.{ .policy = .{
         .unknown_reference = .err, // unreleased
     } },
 } });
-var result = try Labels.parseAndValidate(allocator, .{
-    .bytes = "<TABLE BORDER=\"0\"><TR><TD>Hello</TD></TR></TABLE>",
-    .origin = 0,
-}, bag.sink(), .{});
-defer result.deinit();
 ```
 
 Each setting takes `.err`, `.warning` or `.off`, also as a
-[run-time setting](#settings). `.off` skips that check.
+[run-time setting](#settings). `.off` skips that check. Use the profile as in
+[Check a label](#check-a-label).
 
 ### Tags and attributes
 
@@ -322,13 +378,14 @@ and no network access or DTD processing happens.
 
 `documentValid()` means valid under the checks that ran. It does **not** mean
 Graphviz will draw the label as you expect. Not checked: color names and color
-schemes, fonts, whether image files exist, ports, layout and renderer-specific
-behaviour.
+schemes, fonts, whether image files exist, whether the ports that edges name
+exist, layout and renderer-specific behaviour.
 
-**Coverage.** `validation.checks.graphviz_elements` and `graphviz_attributes`,
-and (unreleased) `graphviz_values`, `graphviz_content` and `references`, show
-whether each check ran fully (`.complete`), partly (`.incomplete`), or not at
-all (`.not_run`).
+**Coverage.** The `checks` field of a validation result shows whether each
+check ran fully (`.complete`), partly (`.incomplete`), or not at all
+(`.not_run`). The Graphviz checks report in `graphviz_elements`,
+`graphviz_attributes`, and (unreleased) `graphviz_values` and
+`graphviz_content`; the reference check reports in `references`.
 
 **Unknown elements.** An unknown element gets one finding. Graphviz has no
 rules for it, so its attributes and content can't be checked, but the elements
@@ -338,8 +395,8 @@ checked: if nothing else is wrong, `validity` is `.unknown` (not `.valid`),
 first place that wasn't checked. This happens even with
 `unknown_element = .off`. With content or value checks on (both are on by
 default, unreleased), every unknown element causes it; with both off, only an
-unknown element that has attributes does. An unknown attribute likewise leaves `graphviz_values`
-incomplete.
+unknown element that has attributes does. An unknown attribute likewise leaves
+`graphviz_values` incomplete.
 
 **Unfinished trees.** In a [partial document](#partial-results-for-editors),
 unfinished elements aren't reported as missing children. They leave content
@@ -373,6 +430,20 @@ label positions automatically isn't available yet.
 label-checking example.
 
 ## When parsing fails
+
+`parsed.outcome` says what happened:
+
+| `parsed.outcome` | Meaning |
+| --- | --- |
+| `success` | Parsed completely |
+| `invalid_syntax` | The markup is malformed |
+| `unsupported_feature` | Uses something the parser doesn't handle, like `<?...?>`; the payload says what |
+| `resource_limit` | A configured limit or the [recovery-search allowance](#closing-tag-typo-recovery) was reached; `.resource` and `.limit` say which |
+| `storage_exhausted` | A fixed buffer was too small; the payload says which |
+| `out_of_memory` | The allocator ran out of memory |
+| `cancelled` | You cancelled it |
+| `diagnostic_stopped` | The bag asked to stop, for example because it was full |
+| `sink_failure` | An internal step failed to accept parser output |
 
 By default the parser keeps going after an error to find more:
 
@@ -445,18 +516,6 @@ checks. With fixed settings, an unused matcher is left out of the program, and
 `.fail_fast` leaves out all of this.
 
 The setting can also be changed per call when run-time settings are on.
-
-| `parsed.outcome` | Meaning |
-| --- | --- |
-| `success` | Parsed completely |
-| `invalid_syntax` | The markup is malformed |
-| `unsupported_feature` | Uses something the parser doesn't handle, like `<?...?>` |
-| `resource_limit` | A configured limit or the recovery-search allowance was reached |
-| `storage_exhausted` | A fixed buffer was too small |
-| `out_of_memory` | The allocator ran out of memory |
-| `cancelled` | You cancelled it |
-| `diagnostic_stopped` | The bag asked to stop, for example because it was full |
-| `sink_failure` | An internal step failed to accept parser output |
 
 ## Partial results for editors
 
@@ -612,50 +671,60 @@ small steps yet.
 
 ## Label port eligibility
 
-To [resolve an effective edge port](IR.md#resolve-label-ports), select
-`markup.Profile(.{ .ports = true })` and keep DOT's markup results.
-The provider scans complete `TABLE` and `TD` headers in source order.
-Each declaration uses the original attribute and element. References and
-attribute whitespace follow the settings used to check that fragment,
-including overrides from a delayed batch.
+> **Unreleased.** Not in 0.5.0.
 
-**Keep these four checks active** for a definite answer from a standalone
-Graphviz label. The defaults already do this. The provider also needs a
-complete tree. Structural mode has no Graphviz port rules.
+The [graph layer](IR_VALUES.md) can follow an edge port such as `a:p` to the
+`TABLE` or `TD` in `a`'s label that declares `PORT="p"`. To allow it, turn on
+`ports` in the markup profile you bind to DOT, and keep the label results:
 
-| Required check | Markup policy setting |
+```zig
+const Dot = dot.Profile(.{
+    .processors = .{ .markup = markup.Profile(.{ .ports = true }) },
+    .policy = .{ .retention = .{ .markup = true } },
+});
+```
+
+`ports` adds no checks and no diagnostics. While each label is checked, it
+also notes whether the label can be trusted for port lookup. Only `TABLE` and
+`TD` tags whose opening tag is complete can declare a port. Port names are
+read with the reference and whitespace settings that checked that label,
+including the per-call settings of a
+[later batch](EDITORS.md#check-chosen-labels-later-in-the-same-result).
+
+**A definite answer needs four checks.** The defaults have them all on. If one
+is off or doesn't finish, a lookup that depends on that label can't report a
+match, a missing port, or fall back to a compass direction. It answers
+`.unknown` with reason `.incomplete_label`, even for a valid label, though the
+matching cell may still be offered as a provisional answer.
+
+| Check | Setting |
 | --- | --- |
 | Element names | `validation.graphviz.unknown_element` |
 | Element placement and content | `validation.graphviz.invalid_content` |
 | Repeated attributes on one element | `validation.duplicate_attribute` |
-| [Named references](#named-references) | `validation.references.severity` when enabled, otherwise `validation.graphviz.unknown_reference`. Setting both to `.off` skips the check. |
+| [Named references](#named-references) | `validation.references.severity` if it is on, otherwise `validation.graphviz.unknown_reference`. With both `.off`, this check doesn't run. |
 
-For example, with `validation.duplicate_attribute = .off`, even a valid table
-with one `TD PORT="p"` gives `.unknown` with reason `.incomplete_label` for
-`a:p`. The cell can still be in `unknown.retained`. A disabled or unfinished
-check prevents a definitive match, a missing-port answer and compass fallback
-whenever the lookup depends on that label. A proven rejection still takes
-precedence over incomplete checks.
+The label also needs a complete tree and Graphviz mode; in structural mode the
+answer is `.unsupported_label`. With `on_error = .fail_fast`, checking stops at
+the first error, so even an unrelated error, such as a bad `BORDER` value,
+leaves ports unknown.
 
-**To hide diagnostics, keep the checks enabled.** Both `.err` and `.warning`
-run a check. Changing the severity to `.warning` can change validity and
-fail-fast behavior. It doesn't make a misplaced cell usable. To keep the
-same checks and severity, [filter the sink](ERRORS.md#writing-your-own-sink)
-and return `.proceed` for findings you want to ignore. To discard all DOT and
-markup messages, use `Dot.DiagnosticSink.discard` on the composed profile.
-The result still counts findings.
+**To hide findings, keep the checks on.** `.warning` still runs a check, but
+it can change validity and fail-fast behaviour, and it doesn't make a
+misplaced cell usable. Instead, [filter your sink](ERRORS.md#writing-your-own-sink)
+and return `.proceed` for findings you don't want to show, or pass
+`Dot.DiagnosticSink.discard` to drop all DOT and markup messages. The result
+still counts findings, and port lookup works the same either way.
 
-| Evidence | Effect on the declaration search |
+What the checks find decides the answer:
+
+| Found in the label | Port lookup |
 | --- | --- |
-| Unknown element, illegal element placement or a repeated attribute with the same spelling on one header | Reject the label, even when reported as a warning. |
-| `PORT="p" port="q"` on one header | Keep both declarations provisional. The override is unresolved. |
-| `p` and `P` on different cells | Both match. A complete search reports ambiguity. |
-| Ignored attribute, invalid `BORDER` or literal text between otherwise valid table rows | These findings alone leave ports usable if the required checks finish. |
-| Visible text directly inside `TR` alongside otherwise valid cells | The search is incomplete. Readable cells remain provisional. |
-
-These facts are collected during the existing checks. Diagnostic filtering and
-the aggregate error count don't decide eligibility. Turning ports on doesn't
-add validation rules or automatic missing-port diagnostics.
+| An unknown element, an element in the wrong place, or the same attribute spelled the same way twice on one tag | The label is rejected (`.rejected_label`), even when these are reported as warnings. A rejection wins over missing checks. |
+| `PORT="p" port="q"` on one tag | Unknown (`.incomplete_label`): it isn't clear which one counts. Both stay provisional. |
+| Text directly inside a `TR`, next to valid cells | Unknown (`.incomplete_label`). The cells stay provisional. |
+| `PORT="p"` and `PORT="P"` on different cells | Both match, so a complete search answers `.ambiguous`. |
+| An unknown attribute, a bad `BORDER` value, or text between table rows | No effect on its own, as long as the four checks finish. |
 
 ## Settings
 
@@ -666,7 +735,7 @@ A markup profile works like a DOT profile:
 | `.policy` | The compiled settings. Fields you leave out keep their defaults. |
 | `.runtime_policy` | `true` lets each call pass a `.policy` patch in its options. Default `false`. |
 | `.source_encodings` | Which [source encodings](ENCODINGS.md) to read. Default: UTF-8 only. |
-| `.ports` (unreleased) | Enable the [Graphviz port provider](#label-port-eligibility) on owned results. Default `false`. |
+| `.ports` (unreleased) | `true` lets the graph layer find the table cell an edge port names. See [label port eligibility](#label-port-eligibility). Default `false`. |
 | `.processors` (unreleased) | `.string` binds a string checker for [string checks](STRINGS.md#attribute-processing-in-dot-and-markup) on attribute values. |
 
 | Preset | What it is |
@@ -679,7 +748,7 @@ Every setting:
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `mode` | `.graphviz` | `.graphviz` or `.structural`. See [two modes](#two-modes). |
-| `limits.max_source_bytes` | 4 GiB | Largest input accepted |
+| `limits.max_source_bytes` | no limit (below 4 GiB) | Largest input accepted, in bytes |
 | `limits.max_nodes` | no limit | Elements, text runs, comments and CDATA sections |
 | `limits.max_attributes` | no limit | Attributes in total |
 | `limits.max_nesting` | no limit | Deepest element nesting (top-level elements are depth 1) |
@@ -755,6 +824,8 @@ See the [roadmap](ROADMAP.md#markup).
 - [string_processor.zig](../examples/string_processor.zig): decode values with
   `markup.LogicalReader` and check attribute values with a string checker
   (unreleased)
+- [graph_label_ports.zig](../examples/graph_label_ports.zig): turn on `ports`
+  and follow an edge port to the cell that declares it (unreleased)
 
 Run them with `zig build examples`. Each program is also installed in
 `zig-out/bin/`.

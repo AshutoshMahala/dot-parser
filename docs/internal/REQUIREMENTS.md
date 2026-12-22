@@ -550,7 +550,7 @@ The implemented fixed-storage direction is optional deterministic work metering,
 from source progress, with resumable yield and terminal cancellation. The
 [execution contract](../EXECUTION.md) defines the
 microstep accounting, callback exclusions, cleanup rules, fixed-storage first
-slice, and acceptance tests; the corresponding session API is experimental 0.x.
+slice, and acceptance tests. The public session API follows R-ARCH-009.
 The scanner and parser implement separately charged source examinations, grammar
 transitions and syntax-event attempts, with partition and failure-lifecycle
 tests. `BoundedSession` exposes fixed-storage bounded parsing; `Profile.Session`
@@ -1217,14 +1217,12 @@ globally unique and may recur across domains. Canonical sequence numbers and
 aliases are defined together in `diagnostic.Sequence`, with registry metadata
 derived from those pairs.
 
-During initial experimental `0.x` development, backward compatibility is not
-required for diagnostic identities or typed payload enums. Remove obsolete
-codes, implemented-feature detectors, display entries, and compatibility-only
-scaffolding rather than preserving old discriminants or replay behavior. Add
-outcomes when their behavior is implemented, not to reserve future API slots.
-Current enums and retained layouts are not cross-version serialized formats.
-A future stability guarantee requires an explicit decision; it is not implied
-by the existing experimental release.
+From 0.6.0, diagnostic identities and typed payloads follow the public API
+stability policy (R-ARCH-009). Preserve the meaning of existing codes.
+Flag incompatible changes, including additions that break exhaustive
+switches. Message wording and rendering may evolve independently. Add
+outcomes when their behavior is implemented. The in-memory representation
+of a diagnostic is not a cross-version serialization format.
 
 ### R-DIAG-006: Pin the WDP specification version
 
@@ -1496,19 +1494,15 @@ The project must distinguish and document its compatibility surfaces:
 - Accepted DOT behavior and compatibility exceptions.
 - Minimum supported compiler/toolchain and target profiles.
 
-During the initial experimental `0.x` phase, backward compatibility is not
-promised, including for WDP identities and diagnostic payloads, and breaking
-changes are expected. Do not retain compatibility-only code for this phase:
-remove obsolete wrappers, aliases, configuration detection and tests whose only
-purpose is recognizing retired APIs. Migrate internal callers and correctness
-tests to the current implementation instead of preserving a parallel old path.
-Releases must state that status clearly; no stable binary ABI or retained-tree
-serialization is implied. Once a
-stable compatibility boundary is declared, semantic versioning should govern
-published source APIs and any separately declared diagnostic guarantees. A
-future public serialized format must carry its own version and define
-endianness, index width, and compatibility behavior; internal memory layouts are
-not serialized formats.
+The 0.6.0 release establishes the [public Zig API](../DESIGN.md#api-stability)
+baseline across all three modules, including DOT events, graph IR and
+diagnostics (R-DIAG-005). Preserve source compatibility and documented
+behavior when extending the API. Breaking changes should be rare. Mark each
+one **Breaking** in the changelog and explain how callers can migrate.
+
+This policy makes no binary ABI or retained-tree serialization guarantee.
+A future public serialized format must carry its own version and define
+endianness, index width and compatibility behavior.
 
 ### R-ARCH-010: Preserve a path to incremental parsing
 
@@ -1796,6 +1790,9 @@ they cannot silently rot; what an example teaches is treated as a
 compatibility surface, because examples are what consumers copy.
 
 ## 20. Amendments
+
+- 0.6.0 (unreleased) — **R-ARCH-009 and R-DIAG-005** establish source
+  compatibility for the public API, superseding the experimental policy.
 
 - 2026-10-08 — **R-FUNC-007:** extend opt-in prefix retention to DOT fixed/growing
   parsing and sessions. Preserve safe unfinished subgraph views, explicit

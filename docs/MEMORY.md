@@ -6,7 +6,17 @@ to give it memory, and the two rules that come with that.
 
 Both parsers follow the same rules and offer the same three choices. The
 examples here use DOT; the markup differences are in
-[the markup parser](#in-the-markup-parser).
+[the markup parser](#in-the-markup-parser). The
+[semantic graph](IR_CONTROL.md) (unreleased) has the same choices for its own
+memory.
+
+| You want to… | Section |
+| --- | --- |
+| just parse, and free everything afterwards | [Option 1: any allocator](#option-1-any-allocator) |
+| parse many files and free them all at once | [Option 2: an arena](#option-2-an-arena) |
+| use no allocator, with memory fixed in advance | [Option 3: fixed buffers](#option-3-fixed-buffers-no-allocator) |
+| size buffers for kept comments | [Comment storage](#comment-storage) |
+| parse on several threads | [Threads](#threads) |
 
 ## Two rules
 
@@ -50,7 +60,8 @@ if (measured.capacities) |capacities| {
 
 `measure` keeps nothing, so its allocator is only used for temporary memory.
 With size hints, the arena reserves each list once. In the main benchmark that
-cuts the arena's memory from about 14 times the source size to about 3 times.
+cuts the arena's memory from about 14 times the source size to about 3 times
+(see [Performance](PERFORMANCE.md#memory)).
 
 ### Reuse counts from a previous document
 
@@ -242,6 +253,8 @@ listed in [Using it in an editor](EDITORS.md#memory).
 - [subgraphs.zig](../examples/subgraphs.zig): fixed buffers plus nesting space
 - [markup.zig](../examples/markup.zig): markup with an allocator and
   untrusted-input limits
+- [fixed_graph.zig](../examples/fixed_graph.zig) (unreleased): the semantic
+  graph built into caller-owned buffers
 
 Run them with `zig build examples`. Each program is also installed in
 `zig-out/bin/`.

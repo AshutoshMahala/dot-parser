@@ -59,7 +59,7 @@ them yourself, as shown [below](#check-the-labels-you-choose).
 | How | Add a label checker to your DOT profile | Parse DOT, then pass selected values to the markup parser |
 | Which values | Every `<...>` value in the file | Only the ones your code picks, such as `label` |
 | Diagnostics | One bag for DOT and labels together | Your choice of bag, separate from DOT's |
-| Label trees | Thrown away by default; [can be kept](EDITORS.md#keep-the-label-trees-from-a-dot-file) | Kept, if you want them |
+| Label trees | Thrown away by default; [can be kept](#keeping-label-trees) | Kept, if you want them |
 | Memory | Allocator | Allocator or fixed buffers |
 | Best for | "Is this whole file OK?" | Tools that need control or the parsed labels |
 
@@ -106,10 +106,6 @@ If checking is off (`.passthrough` or `.none`), `documentValid()` only reflects
 the DOT and says nothing about the labels. `result.markup.requested` is then
 `false`, and `result.markup.allValid()` is also `false`, because nothing was
 checked. Look at `requested` before relying on `allValid()`.
-With `retention.markup` on, you can
-[check chosen labels later](EDITORS.md#check-chosen-labels-later-in-the-same-result)
-and add them to this same result. If you also build a graph,
-[look up the retained tree on the original operand](IR.md#reuse-markup-results).
 
 Each label is checked as soon as the parser has read the whole value, before it
 reads any further. A value cut off by the end of the file isn't checked.
@@ -180,13 +176,23 @@ Good to know:
   the parse ends. [Kept label trees](EDITORS.md#keep-the-label-trees-from-a-dot-file)
   each have their own buffers instead.
 
-### Keeping label trees for editors
+### Keeping label trees
 
 > **Available since 0.5.0.**
 
-Editors can keep each checked label's tree in the result, or queue chosen
-labels and check them later as part of the same result. See
-[Using it in an editor](EDITORS.md#keep-the-label-trees-from-a-dot-file).
+With `retention.markup = true`, the result keeps each checked label's tree
+instead of throwing it away:
+
+- **Editors** can keep the trees, or queue chosen labels and
+  [check them later](EDITORS.md#check-chosen-labels-later-in-the-same-result)
+  as part of the same result. See
+  [Using it in an editor](EDITORS.md#keep-the-label-trees-from-a-dot-file).
+- **The graph layer** (unreleased) can hand you the kept tree for an
+  attribute value, such as a node's effective `label`. With
+  `markup.Profile(.{ .ports = true })` it can also follow an edge port such as
+  `a:p` to the table cell that declares it. See
+  [graph attribute values](IR_VALUES.md) and
+  [label port eligibility](MARKUP.md#label-port-eligibility).
 
 Keeping trees needs a label checker that can hand over results it owns. The
 built-in `markup.Profile` can. With [your own checker](CUSTOM_PROCESSORS.md#optional-owned-results)
@@ -260,6 +266,10 @@ See the [roadmap](ROADMAP.md).
   values after parsing
 - [attached_markup.zig](../examples/attached_markup.zig): queue chosen labels,
   check them later and keep their trees in the same result
+- [graph_markup.zig](../examples/graph_markup.zig): read the kept label trees
+  through the graph layer (unreleased)
+- [graph_label_ports.zig](../examples/graph_label_ports.zig): follow an edge
+  port to the table cell that declares it (unreleased)
 - [custom_processor.zig](../examples/custom_processor.zig): bind your own label
   checker
 

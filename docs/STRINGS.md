@@ -9,16 +9,21 @@ The `string_processor` module checks a piece of text against rules you choose:
 - does it pass your own check (a *validator*)?
 
 It reports problems as diagnostics, the same way the DOT and markup parsers do,
-and tells you whether the text passed. You can use it in three ways:
+and tells you whether the text passed. It never changes or copies the text. It
+takes no allocator, allocates nothing, and owns no source, tree or diagnostic
+storage.
 
-- on plain text, on its own ([quick start](#quick-start));
-- on the decoded value of DOT or markup text, read through a
-  [logical reader](#logical-readers);
-- on attribute values while a DOT or markup document is parsed
-  ([attribute processing](#attribute-processing-in-dot-and-markup)).
-
-The module never changes or copies the text. It takes no allocator, allocates
-nothing, and owns no source, tree or diagnostic storage.
+| I want to... | Read |
+| --- | --- |
+| Check a piece of text | [Quick start](#quick-start) |
+| Check DOT or markup attribute values while parsing | [Attribute processing](#attribute-processing-in-dot-and-markup) |
+| Write my own rule | [Custom validators](#custom-validators) |
+| Ignore case when comparing | [Comparison](#comparison) |
+| Check what quoted DOT or escaped markup text means | [Logical readers](#logical-readers) |
+| Check long text in small steps, or cancel a check | [Metering, cancellation and sessions](#metering-cancellation-and-sessions) |
+| Understand a result or an error | [Reading the result](#reading-the-result) |
+| Look up a setting | [Choosing checks](#choosing-checks) |
+| Know what it costs | [Costs and measuring](#costs-and-measuring) |
 
 ## Quick start
 
@@ -66,16 +71,16 @@ the byte offset inside the text). They are bytes, not character columns.
 get `error.InvalidFragment`. Keep the source unchanged while a call or session
 uses it.
 
-**The text is taken literally.** The standalone check does not remove quotes,
-decode escapes or character references, strip a byte-order mark (BOM), or
-normalize Unicode. `"SF"` with its quotes, `&amp;` and `\n` are checked exactly
-as written. To check what DOT or markup text *means*, use a
+**The text is taken literally.** A plain check does not remove quotes, decode
+escapes or character references, strip a byte-order mark (BOM), or normalize
+Unicode. `"SF"` with its quotes, `&amp;` and `\n` are checked exactly as
+written. To check what DOT or markup text *means*, use a
 [logical reader](#logical-readers). Don't decode or join text into a new buffer
 and pass it with the old origin: its positions would no longer match the source.
 
-**The encoding is checked first.** Every operation first checks that the
-**whole** text is well-formed in the selected encoding. That includes any part
-after an early mismatch, which an equality check alone would never read.
+**The encoding is checked first.** Before any rule runs, the **whole** text is
+checked for well-formed encoding. That includes any part after an early
+mismatch, which an equality check alone would never read.
 
 - Each run of adjacent malformed bytes gives one `invalid_encoding` error.
 - Nothing is replaced or repaired.
@@ -89,12 +94,12 @@ after an early mismatch, which an equality check alone would never read.
 
 | `Result` field | Meaning |
 | --- | --- |
-| `completion` | How the operation ended (next table) |
+| `completion` | How the check ended (next table) |
 | `checks.encoding`, `checks.equals`, `checks.one_of`, `checks.custom` | The state of each check (table below) |
 | `errors`, `warnings` | How many error and warning findings were found. They count findings even when the sink dropped them. |
 | `delivery` | `.complete`, or `.failed` if handing a finding to the sink failed |
-| `valid()` | `true` only if the operation completed, the encoding check and every enabled check completed, delivery succeeded, and there were no errors |
-| `input_failure` | Only on [reader-bound results](#findings-and-unavailable-input): why the reader could not supply the value |
+| `valid()` | `true` only if the check completed, the encoding check and every enabled check completed, delivery succeeded, and there were no errors |
+| `input_failure` | Only on [reader-bound results](#validating-logical-values): why the reader could not supply the value. On plain results it has type `void` and costs nothing. |
 
 | `completion` | Meaning |
 | --- | --- |
@@ -115,10 +120,11 @@ after an early mismatch, which an equality check alone would never read.
 
 Points to remember:
 
-- A complete check can still have errors. "Complete" is not "valid": use
+- "Complete" is not "valid": a complete check can still have errors. Use
   `valid()`.
-- A sink that asks to stop ends the work at once. A fixed bag asks to stop when
-  it stores its last free entry, so a bag of size 1 stops after one finding.
+- A sink that asks to stop ends the work at once. Both bags ask to stop when
+  they store their last free entry, so a fixed bag of size 1 stops after one
+  finding.
 - Stops are never turned into input errors.
 - There is no tree and nothing to free in a result.
 
@@ -132,7 +138,7 @@ one of them: it is a finding.
 | `InvalidFragment` | The text is longer than a `u32`, or `origin + len` doesn't fit in one |
 | `UnsupportedEncoding` | `options.encoding` names an encoding this profile didn't compile, or one that conflicts with a bound reader |
 | `EncodingRequired` | No `options.encoding`, and the profile compiles neither UTF-8 nor ASCII |
-| `UnicodeFoldingDisabled`, `InvalidPatternEncoding`, `CustomValidatorRequired`, `InvalidCustomSettings`, `InvalidCancellationInterval`, `NonResumableValidator` | A per-call policy override is invalid. Only profiles with `runtime_policy = true` return these; fixed profiles report the same problems at compile time. |
+| `UnicodeFoldingDisabled`, `InvalidPatternEncoding`, `CustomValidatorRequired`, `InvalidCustomSettings`, `InvalidCancellationInterval`, `NonResumableValidator` | A per-call settings patch is invalid. Only profiles with `runtime_policy = true` return these; fixed profiles report the same problems at compile time. |
 
 The error set also contains `InvalidSpan`, which `Fragment.child` and
 `Fragment.rebase` use; checking itself reports out-of-range input as
@@ -151,7 +157,7 @@ errors.
 | `custom` | none | Your [validator](#custom-validators) type. Binding it does not turn it on. |
 | `source_encodings` | UTF-8 only | Encodings to compile: `.ascii`, `.utf8`, `.utf16`, `.utf32`. `&.{}` means ASCII only. `.utf16` and `.utf32` compile both byte orders. |
 | `unicode_case_folding` | `false` | Compile full Unicode case folding, so `.case_insensitive` can be used |
-| `runtime_policy` | `false` | Allow settings to be changed per call ([runtime settings](#changing-settings-per-call)) |
+| `runtime_policy` | `false` | Allow settings to be changed per call ([changing settings per call](#changing-settings-per-call)) |
 
 ### Policy settings
 
@@ -249,15 +255,203 @@ three characters per side). No folded copy is built. Findings from built-in
 checks highlight the original whole value; folding never moves positions or
 changes the source.
 
-What gets linked into your program:
-
-- Profiles that never use Unicode folding don't include its tables or buffers.
-- Fixed profiles that never use ASCII folding don't include that code either.
-- Validators that don't compare text need no comparison setting.
-
-The folding table is generated from the pinned
+Profiles that never use Unicode folding don't include its tables or buffers,
+and fixed profiles that never use ASCII folding don't include that code either.
+Validators that don't compare text need no comparison setting. The folding
+table is generated from the pinned
 [Unicode 17.0.0 data](https://www.unicode.org/Public/17.0.0/ucd/CaseFolding.txt).
 Its license is in `src/string/UNICODE_LICENSE.txt`.
+
+## Attribute processing in DOT and markup
+
+DOT and markup profiles can send attribute values to a string profile while
+they parse. You bind the string profile at compile time and choose, per
+attribute name, what happens to its value. A *route* is that choice:
+
+| Route | What happens |
+| --- | --- |
+| `.passthrough` | The value is left alone (the default) |
+| `.process` | The value is decoded and checked by the bound string profile with its own baseline settings |
+| `.{ .process = child_policy }` | The same, with `child_policy` applied on top of the string profile's baseline |
+| `.none` | String values are reported as unsupported, using the host's `diagnostics.unsupported` severity |
+
+Binding a string profile does **not** turn checking on: every route defaults to
+`.passthrough`. Only `.process` runs the string profile.
+
+```zig
+const Text = strings.Profile(.{});
+const city_policy = Text.Policy{
+    .validation = .{
+        .one_of = .{ .values = &.{ "SF", "Seattle" }, .severity = .err },
+    },
+};
+const Parser = dot.Profile(.{
+    .processors = .{ .string = Text },
+    .policy = .{
+        .string = .passthrough,
+        .attributes = .{
+            .label = .{ .string = .{ .process = city_policy } },
+            .description = .{ .string = .passthrough },
+            .restricted = .{ .string = .none },
+        },
+    },
+});
+var bag = Parser.GrowableDiagnosticBag.init(allocator, .{});
+defer bag.deinit();
+var result = try Parser.parseAndValidate(
+    allocator, "graph { a[label=\"Sea\" + \"ttle\"] }", bag.sink(), .{},
+);
+defer result.deinit(allocator);
+std.debug.assert(result.documentValid());
+```
+
+- The value is checked as its decoded text: `"Sea" + "ttle"` is checked as
+  `Seattle`, and findings point back at the original spelling.
+- `markup.Profile` takes the same `.processors.string`, `.policy.string` and
+  `.policy.attributes` fields. Its input is still a `Fragment`, and its result's
+  `deinit()` takes no allocator. Markup hands over decoded attribute contents:
+  `A&amp;B` is checked as `A&B`, and findings point back at the original
+  `&amp;`.
+- If you bind such a markup profile into DOT, its string checks run too:
+  during parsing, in reused workspaces, and for delayed markup processing. Their
+  results count toward that label's validity.
+- All stages can share one bag and one console renderer.
+- A custom validator used in a route sees a decoded value; see
+  [what a validator sees](#what-a-validator-sees).
+
+### Selection and precedence
+
+| Situation | Route used |
+| --- | --- |
+| The attribute has an entry with `.string` | That route, including an explicit `.none` or `.passthrough` |
+| The entry has no `.string`, or no entry matches | The host's `.policy.string` |
+| `.policy.string` is omitted | `.passthrough`, even with a string profile bound |
+
+- `.process` uses the string profile's baseline unchanged.
+  `.{ .process = child_policy }` applies `child_policy` like any
+  [settings patch](#changing-settings-per-call): `equals` and `one_of` settings
+  replace the whole setting; other fields you leave out are inherited.
+- If the string profile has `runtime_policy = true`, the operation's
+  `.string.policy` is applied on top of each processing route's settings.
+- String profiles, route names and route choices are fixed at compile time.
+  There is no run-time registry.
+- Per-call options: host settings go under `.dot` (DOT) or `.markup` (markup);
+  the string profile's runtime patch and cancellation hook go under `.string`.
+  A route's `child_policy` can turn on cancellation for the string profile.
+- The host picks the source encoding; the string profile can't reinterpret it.
+  If the string profile lists `source_encodings`, the host compiles those
+  encodings as well; if it doesn't, it follows the host.
+
+Matching attribute names:
+
+- DOT compares the logical attribute name exactly, so a quoted or concatenated
+  key such as `"la"+"bel"` matches `label`. It visits every written attribute
+  pair and every standalone assignment (`label=x;`). It doesn't apply graph
+  defaults or merge declarations.
+- Markup compares names exactly in structural mode and ignoring ASCII case in
+  Graphviz mode. Route names that differ only in ASCII case are a compile error
+  when Graphviz mode is possible.
+- Route names are UTF-8, whatever the source encoding.
+
+What reaches the string profile:
+
+- Only attribute **values**. Identifiers elsewhere, markup text, comments and
+  attribute names are never routed.
+- A DOT value that is entirely HTML-like (`<...>`) belongs to the markup path
+  and never reaches a string validator.
+- A DOT concatenation that mixes quoted and HTML-like parts can't be turned into
+  plain text. With `.process` it counts as `unavailable`; with `.none` it is
+  reported as unsupported; with `.passthrough` it is left alone.
+- Routes support only `.string`. Any other field in a route entry is a compile
+  error. Markup handling of whole labels is unchanged.
+
+`.none` needs no string profile. The host's `diagnostics.unsupported` decides
+between an error, a warning or silence (default `.err`); silence creates no
+diagnostic. A rejected value, or one that fails its checks, is never retried
+with another route.
+
+Markup reference and whitespace rules come from the host markup profile:
+
+- Attribute values use the five XML references when the markup profile is in
+  Graphviz mode with its `validation.references` rule off. Otherwise they use
+  that rule's `catalog` setting (`.xml_predefined` unless you changed it).
+  Graphviz's HTML 4 names apply to text, not attribute values, by default.
+- In Graphviz mode, literal tabs and newlines in values become spaces; numeric
+  references keep their decoded character.
+- The markup `syntax.malformed_reference` setting decides whether a malformed
+  reference is read literally.
+- An unresolved reference can't pass a string check just because the host
+  doesn't report it. The value counts as `unavailable`, without a duplicate
+  finding.
+
+### Results and order of work
+
+With at least one route that isn't `.passthrough`, the profile returns a
+combined result:
+
+| Member | Meaning |
+| --- | --- |
+| `result.host` | The ordinary host result |
+| `result.string` | A small fixed-size summary of the string work (next table) |
+| `documentValid()` | Host accepted the document **and** all requested string work completed without errors |
+| `scopeComplete()` | The host document is complete. It says nothing about strings. |
+| `subtreeComplete()` | The host's completeness check (for DOT with markup, including the labels), plus string coverage complete with nothing unavailable |
+| `deinit(allocator)` (DOT), `deinit()` (markup) | Frees the host result |
+| `stopped()`, `has_errors` | Markup only: whether the host or strings stopped early, and whether any errors were found |
+
+| `result.string` field | Meaning |
+| --- | --- |
+| `complete` | The attribute walk finished over a complete host tree. It doesn't mean every check passed. |
+| `processed`, `passed` | Values checked, and values that passed |
+| `passthrough` | Values left alone |
+| `unsupported` | Values rejected by a `.none` route |
+| `unavailable` | Values that couldn't be read as plain text |
+| `errors`, `warnings` | Totals across all values |
+| `delivery`, `diagnostic_stop` | Whether delivery to the sink failed, and why the sink stopped |
+| `stop` | Why the walk stopped early: `parent_error`, `cancelled`, `invalid_validator` or `diagnostic_stop` |
+| `first_unavailable` | The reason and location of the first unavailable value |
+| `valid()`, `stopped()` | Summary checks used by the result methods above |
+
+No per-attribute list and no decoded strings are kept.
+
+Order of work:
+
+- The host parses (and validates) first. Then strings visit the kept attributes
+  in source order. Diagnostics follow this stage order; they are not sorted by
+  position across stages.
+- String checks run only if the host finished without stopping: its outcome is
+  success, or recovered syntax errors under `on_error = .collect`, with no sink
+  stop and no failed delivery. Under `.collect`, ordinary host validation errors
+  don't prevent them. Under `.fail_fast`, any host error does. Other host stops
+  (cancellation, limits, unsupported input) also prevent them.
+- A string profile's own fail-fast ends the check of that value. A collecting
+  host goes on to the other values.
+- Sink stops, cancellation and `invalid_validator` stop the whole walk.
+- With [partial results](EDITORS.md#keep-the-finished-part-of-a-dot-file), the
+  kept attributes are checked but `complete` stays false. With no tree at all,
+  string checks don't run; that is not reported as checked input.
+
+Underlying host API and delayed checks:
+
+- `Parser.Outer` is the underlying host profile (sessions, fixed storage and so
+  on). For DOT with markup bound, it is the markup composition. It doesn't run
+  string checks.
+- The routed DOT operation is `parseAndValidate` with an allocator. Markup also
+  keeps its fixed-storage and reusable-workspace entry points (`prepare`,
+  `parseAndValidateIn`, `initWorkspace`), with string checks.
+- `processStrings` checks a document you already have, later. It allocates
+  nothing and returns a separate summary; it doesn't change an earlier result.
+  Pass a document this profile's parser produced (hand-edited documents are not
+  supported). Values and their source stay borrowed.
+
+```zig
+// DOT document, same routed profile and diagnostic type:
+const checked = try Parser.processStrings(&document, bag.sink(), .{});
+// Markup also takes the fragment's original origin:
+const checked_markup = try MarkupParser.processStrings(
+    &markup_document, original_origin, markup_bag.sink(), .{},
+);
+```
 
 ## Custom validators
 
@@ -265,7 +459,8 @@ A *validator* is the code behind a check. The built-in
 `strings.validators.Equals` and `strings.validators.OneOf` use the same
 interface as yours. You bind one custom validator per profile at compile time
 with `.custom = MyValidator`, and turn it on with
-`.policy.validation.custom = .err` or `.warning`. There is no run-time registry.
+`.policy.validation.custom = .err` or `.warning`. `.policy.custom` supplies its
+settings. There is no run-time registry.
 
 ### The simplest validator: a predicate
 
@@ -282,12 +477,20 @@ const Text = strings.Profile(.{
 ```
 
 `Predicate(Settings, default_settings, function)` wraps a function that returns
-`true` to pass. A `false` result gives one generic finding. A predicate runs to
-completion in one call, so it can't be paused or cancelled halfway. Enabling it
-together with metering is rejected: a compile error on fixed profiles,
-`NonResumableValidator` on runtime ones.
+`true` to pass. A `false` result gives one generic finding.
+
+- A predicate runs to completion in one call, so it can't be paused or
+  cancelled halfway. Enabling it together with metering is rejected: a compile
+  error on fixed profiles, `NonResumableValidator` on runtime ones.
+- This one reads `value.bytes`, which only plain text has. For decoded values,
+  write a [full validator](#a-full-validator).
 
 ### A full validator
+
+A full validator declares its settings and either a one-call `check` or the
+resumable pair `State` + `step`. Prefer the resumable form: it works with
+metering, on plain text and on decoded values. This one requires a value to
+start with a given character:
 
 ```zig
 const RequiredInitial = struct {
@@ -296,16 +499,27 @@ const RequiredInitial = struct {
     pub const uses_comparison = false;
     pub const Detail = enum { wrong_initial };
 
-    pub fn check(value: anytype, settings: Settings, context: anytype) strings.Outcome {
-        if (context.cancelled()) return .stopped;
-        var cursor = value.cursor();
-        const first = cursor.next() catch {
-            context.invalidValidator();
-            return .stopped;
-        };
-        if (first != null and first.? == settings.scalar) return .passed;
-        if (!context.report(.{ .detail = .wrong_initial })) return .stopped;
-        return .failed;
+    pub fn State(comptime Context: type) type {
+        return struct { cursor: Context.Cursor = .{} };
+    }
+    pub fn step(state: anytype, value: anytype, settings: Settings,
+                context: anytype) strings.Step {
+        switch (context.readStep(&state.cursor, value)) {
+            .pending => return .pending,
+            .stopped => return .stopped,
+            .scalar => |item| {
+                if (item.codepoint == settings.scalar) return .passed;
+                // Point at the first character in the original source.
+                if (!context.report(.{ .at = item.location, .detail = .wrong_initial }))
+                    return .stopped;
+                return .failed;
+            },
+            .end => {
+                // An empty value: highlight the whole value.
+                if (!context.report(.{ .detail = .wrong_initial })) return .stopped;
+                return .failed;
+            },
+        }
     }
     pub fn message(_: Detail, writer: anytype) !void {
         try writer.writeAll("the required initial character is missing");
@@ -316,9 +530,10 @@ const RequiredInitial = struct {
 };
 ```
 
-This one uses `value.cursor()`, which exists on plain text only. For a
-validator that also works on decoded DOT and markup values, see
-[one validator interface](#one-validator-interface).
+Bind it with `.custom = RequiredInitial` and `.policy.validation.custom = .err`.
+It runs unchanged on plain text, on a [bound reader](#validating-logical-values),
+in [attribute routes](#attribute-processing-in-dot-and-markup) and in metered
+[sessions](#metering-cancellation-and-sessions).
 
 | Declaration | Required | Meaning |
 | --- | --- | --- |
@@ -332,6 +547,8 @@ validator that also works on decoded DOT and markup values, see
 | `Detail` | no | A type your findings can carry |
 | `message(detail, writer)`, `hint(detail, writer)` | no | Wording for findings that carry a `Detail` |
 
+- A missing `uses_comparison`, `State` without `step` (or the reverse), and
+  `batch` without `State` and `step` are compile errors.
 - You can provide both `check` and `State`/`step`.
 - `.policy.custom` supplies the settings and `.policy.validation.custom` the
   severity. `Text.Policy` uses your `Settings` type for `custom`.
@@ -341,21 +558,44 @@ validator that also works on decoded DOT and markup values, see
 
 ### What a validator sees
 
-On plain text the `value` has:
+Every value has:
+
+| Member | Meaning |
+| --- | --- |
+| `location()` | The whole value's location in the original source |
+| `contiguous()` | The unchanged text as one borrowed view with its encoding, when that's safe; otherwise `null` (then read it with `readStep`) |
+| `encoding` | Its encoding, known at compile time |
+
+Plain text (standalone checks and sessions) also has:
 
 | Member | Meaning |
 | --- | --- |
 | `bytes` | The borrowed text |
 | `origin` | Its byte offset in the original source |
-| `encoding` | Its encoding, known at compile time |
-| `cursor()` | A cursor whose `next()` returns the next character, or null at the end |
+| `cursor()` | A cursor whose `next()` returns the next character, or null at the end. It returns an error union: it decodes as it goes. |
 | `span()` | The whole value as a local span. Returns `SourceTooLarge` for a hand-made value longer than a `u32`. |
-| `location()`, `contiguous()` | The same views a [logical value](#one-validator-interface) has |
+
+A value read through a [logical reader](#logical-readers), with `WithReader`
+or an attribute route, is a *decoded value*. It has only `location()`,
+`contiguous()` and `encoding`: it deliberately doesn't expose the raw spelling
+as if it were the decoded text. A validator that uses `bytes` or `cursor()`
+works on plain text only. A validator that works everywhere uses only:
+
+- `value.location()` and `value.contiguous()`. Never compare
+  `contiguous().bytes` without taking its encoding into account;
+- `context.readStep(&cursor, value)`, where the cursor (`Context.Cursor`)
+  starts as `.{}` and lives in your state. It returns `pending`, `scalar` (a
+  character plus its original location), `end` or `stopped`. `pending` is not
+  the end. In a session, call it at most once per `step`; a second call gives
+  `invalid_validator`;
+- the [comparison helpers](#shared-comparisons-and-diagnostics), with their
+  usual rules.
 
 Byte length is not a character count. A validator never sees a node, element,
 attribute name or host syntax tree. Don't keep the value, the context or
-pointers into them after returning, and don't change the source. Validators are
-trusted Zig code: binding one at compile time is not a sandbox.
+pointers into them after returning; keep cursors and locations in your state
+instead. Don't change the source. Validators are trusted Zig code: binding one
+at compile time is not a sandbox.
 
 ### Outcomes
 
@@ -376,12 +616,12 @@ The `context` a validator receives offers these services:
 
 | Method | What it does |
 | --- | --- |
-| `report(finding) bool` | Emits a finding. `false` means stop now. |
-| `cancelled() bool` | `true` when cancellation was requested or the operation has already stopped |
+| `report(finding) bool` | Emits a [finding](#findings). `false` means stop now. |
+| `cancelled() bool` | `true` when cancellation was requested or the check has already stopped |
 | `invalidValidator()` | Declares that your validator broke its own contract |
+| `readStep(&cursor, value)` | Reads one character of the value; see [what a validator sees](#what-a-validator-sees) |
 | `equals(value, expected) ?bool` | Compares with the profile's comparison setting. `null` means stop. For `check` only. |
 | `equalsStep(&state, value, expected) Step` | The same comparison, one step at a time, for `step` |
-| `readStep(&cursor, value)` | Reads one character of the value; see [one validator interface](#one-validator-interface) |
 
 The comparison helpers:
 
@@ -394,28 +634,42 @@ The comparison helpers:
 - check that `expected` is valid UTF-8 every time, including any part after a
   mismatch.
 
-`equals` is for `check` only. Calling it from `step` is a compile error whenever
-the session engine is compiled; use `equalsStep` there. There is no bundled
-regex engine. A validator can implement its own matching.
+Calling `equals` from `step` is a compile error whenever the session engine is
+compiled; use `equalsStep` there. There is no bundled regex engine. A validator
+can implement its own matching.
 
 ### Findings
 
 | `Finding` field | Meaning |
 | --- | --- |
-| `span` | A byte range inside the value (plain text only). Omitted: the whole value. |
-| `related` | A second local range, shown as "related value" |
 | `at` | A location in the original source, from `value.location()` or `readStep` |
 | `related_at` | A related location in the original source |
+| `span` | A byte range inside the value (plain text only) |
+| `related` | A second range inside the value (plain text only), shown as "related value" |
 | `detail` | Your `Detail` value |
-| `fix` | A fix offer with a local span (plain text only) |
+| `fix` | A fix offer with a range inside the value (plain text only) |
 
-- Every span, including the span of a fix offer that is then filtered out, is
-  checked against the value and moved to source coordinates once. A range
-  outside the value gives `invalid_validator`, in every build mode.
-- Don't combine `at` with `span`, or `related_at` with `related`.
-- The rule decides the severity. Custom findings use `custom_check_failed` for an
-  error rule and `custom_check_warning` for a warning rule. A validator can't
-  change that.
+- With neither `at` nor `span`, the finding highlights the whole original
+  value; for a decoded DOT value that includes its quotes and glue.
+- `at` and `related_at` are already source locations and are **not moved
+  again**. A finding at a decoded `&` covers all of `&amp;`. For UTF-16 and
+  UTF-32 text, locations cover every byte of each code unit.
+- Every local range (`span`, `related`, and the range of a fix offer, even one
+  that is filtered out) is checked against the value and moved to source
+  coordinates once.
+- Every location is checked too: it must lie inside the value, have a
+  consistent `segment_start` and, for UTF-16 and UTF-32, be aligned to code
+  units. These checks don't prove a hand-made location came from the reader.
+- A failed check of a range or location gives `invalid_validator`, in every
+  build mode. So does combining `at` with `span`, or `related_at` with
+  `related`.
+- Decoded values reject `span`, `related` and `fix`, even a fix that
+  `diagnostics.fixes` would filter out: local byte ranges can't describe edits
+  to host text. A location is a highlight, not proof that a range can be
+  edited. Host-aware replacements don't exist yet.
+- The rule decides the severity. Custom findings use `custom_check_failed` for
+  an error rule and `custom_check_warning` for a warning rule. A validator
+  can't change that.
 - Built-in codes are `invalid_encoding`, `unequal` / `unequal_warning` and
   `not_one_of` / `not_one_of_warning`. All codes are in the
   `string_processor` namespace.
@@ -435,119 +689,6 @@ Each profile has its own `Diagnostic`, `FixedDiagnosticBag(N)`,
 `GrowableDiagnosticBag`, `Sink` and `console` renderer. The console output looks
 the same as for the other parsers. Render against the **original** source,
 with its encoding.
-
-## Metering, cancellation and sessions
-
-*Metering* lets you check text in small steps. A *session* does at most `N`
-*credits* of work per `advance(N)` call and then returns, so a long check
-doesn't block your event loop. *Cancellation* lets a hook you supply stop the
-work. These use the same setting names and session lifecycle as DOT and markup
-(see [parsing in small steps](EXECUTION.md)).
-
-```zig
-const Text = strings.Profile(.{ .policy = .{
-    .execution = .{
-        .metering = true,             // default false
-        .cancellation = true,         // default false; independent of metering
-        .cancellation_interval = 1,   // positive, default 1
-    },
-    .validation = .{ .equals = .{ .expected = "Seattle", .severity = .err } },
-} });
-var bag = Text.GrowableDiagnosticBag.init(allocator, .{});
-defer bag.deinit();
-var session = try Text.Session.init(
-    .{ .bytes = source, .origin = 0 }, bag.sink(),
-    .{ .cancellation = cancel_hook }, // a strings.Cancellation you own
-);
-defer session.deinit();
-while (true) {
-    const progress = session.advance(64);
-    // At most 64 credits were used. Return to your event loop here if needed.
-    if (progress.outcome != null) break;
-}
-const result = session.result().?;
-```
-
-| Session method | What it does |
-| --- | --- |
-| `Session.init(fragment, sink, options)` | Prepares a session. Returns an error before any work if the input or settings are bad. |
-| `advance(budget) Progress` | Does at most `budget` credits of work. Needs metering: on a fixed profile without it this is a compile error; on a runtime profile it returns `error.MeteringDisabled` (so use `try`). |
-| `run() Result` | Runs to the end with no credit limit |
-| `result() ?Result` | `null` until the session has finished, including while paused |
-| `cancel() Result` | Stops unfinished work. Creates no input findings. |
-| `reset(fragment, sink, options)` | Starts a fresh check. If the new input or settings are invalid, the old session is left as it was. |
-| `deinit()` | The same as `cancel()`. There is nothing to free. |
-
-| Option | When it exists | Meaning |
-| --- | --- | --- |
-| `encoding` | always | The text's encoding ([source encodings](#source-encodings)) |
-| `policy` | `runtime_policy = true` | A per-call settings patch, fixed at `init`/`reset` |
-| `cancellation` | runtime profiles, or when `execution.cancellation` is on | An optional borrowed hook |
-
-| `Progress` field | Meaning |
-| --- | --- |
-| `outcome` | `null` while unfinished, otherwise the `completion` |
-| `work_used` | Credits used by this call only |
-| `source_frontier` | Bytes of the text the encoding pass has read so far, counted from the start of the fragment. It stays at the full length while the content checks run. |
-| `stage` | `encoding`, `equals`, `one_of`, `custom` or `done` |
-
-- `parseAndValidate` and `Session.run()` both run to completion. If metering or
-  cancellation is on, they use the same bounded steps internally.
-- `advance(0)` does no work, but still checks for cancellation.
-- Once a session has finished, further calls do no work, don't poll, and return
-  the same result.
-- `strings.BoundedSession` is a ready-made session type with metering on and no
-  content checks (it checks the encoding only).
-- Sessions can be moved between calls. Don't drive one from two threads at once.
-  A sink or validator must not call any method of the session that is running
-  it. A cancellation hook may call that session's `cancel()` and return
-  `false`; the session still ends as `cancelled`, without running another
-  validation step or spending another credit. It must not call any other
-  session method.
-
-### Credit and cancellation guarantees
-
-One credit runs one bounded step. A built-in step does one of these:
-
-- decodes one character (at most four bytes) of the text or of a pattern, or
-  skips one malformed code unit;
-- compares at most one character from each side, including one character of a
-  Unicode folding expansion;
-- emits a finding, finishes a check or candidate value, or moves to the next
-  stage. A comparison that finishes may also emit its one generic finding in
-  the same step.
-
-What that means for you:
-
-- Credits are **not bytes or time**. They are not the same unit as DOT or
-  markup credits.
-- A budget of 1 always makes progress.
-- Splitting the same work into different budgets gives the same total credits,
-  findings and result.
-- No built-in step hides a scan of a whole value or a whole list. A membership
-  check remembers which allowed value it was comparing, and folding remembers a
-  half-finished expansion, across pauses.
-
-Cancellation, when enabled:
-
-- is checked on every call that still has work, including `advance(0)`, and at
-  most `cancellation_interval` steps apart;
-- larger intervals don't change credit counts and never let `advance` go over
-  its budget;
-- leaves a check that was running as `incomplete`, and later checks as
-  `not_run`;
-- loses to a result that has already finished.
-
-The module creates no clocks, threads or locks. You own the hook: its lifetime,
-its thread safety and its cost. The hook only answers "stop or not"; it must not
-call methods on the session.
-
-Not counted in credits:
-
-- preparing the fragment and policy at `init`/`reset`, including checking a
-  runtime patch's patterns and calling `validateSettings`. This can't be paused;
-- the time your sink and hook take. They run synchronously, so credits don't
-  bound them.
 
 ### Resumable custom validators
 
@@ -608,11 +749,10 @@ Bind it with `.custom = Match` and enable `.policy.validation.custom`.
 - Never rely on `batch` being called: small budgets, short poll intervals and
   unsuitable input skip it. A validator with only `State`/`step` works
   unchanged. `equals` and `one_of` use this same optional contract.
-- When the validator is bound through [`WithReader`](#validating-logical-values),
-  both `step` and `batch` get a logical value, which has no `bytes`. A `batch`
-  that reads `value.bytes` directly works on plain text only. To keep one in a
-  portable validator, return 0 without changing anything for logical values,
-  for example with
+- On a decoded value, `batch` gets a value without `bytes`, like `step`. A
+  `batch` that reads `value.bytes` directly works on plain text only. To keep
+  one in a portable validator, return 0 without changing anything for decoded
+  values, for example with
   `if (!@hasField(@TypeOf(value), "bytes")) return 0;`. The portable `step`
   then handles that input.
 
@@ -629,93 +769,14 @@ A validator with only `check` (such as a `Predicate`):
 - can run with cancellation on (without metering), but must call
   `context.cancelled()` itself during long work.
 
-## Execution costs
-
-- With metering and cancellation both off, a one-shot check has no session
-  state, credit counters or cancellation polling.
-- With either on, checks run in bounded steps, even through
-  `parseAndValidate` or `Session.run`.
-- Small budgets and short cancellation intervals use the one-step-at-a-time
-  driver. Larger ones may combine plain ASCII steps without changing their
-  credits. A failed attempt to combine falls back to a short run of single
-  steps rather than retrying at every character. Combining never crosses the
-  remaining budget or the next cancellation poll. A budget of 1 and an interval
-  of 1 always use single steps.
-- Larger budgets can cut resume and per-step overhead. They never reduce the
-  credits charged.
-- Session storage has a fixed size: it covers only the compiled rules and
-  folding support. It doesn't grow with the text or the number of allowed
-  values. Runtime profiles keep state for every rule they might enable. Check
-  `@sizeOf(Text.Session)` for a given profile.
-
-Where time goes:
-
-- The encoding is checked before the rules run; comparisons may read the text
-  again.
-- With metering and cancellation both off, UTF-8 text is checked with the
-  standard library's validator, which skips ASCII runs quickly. Malformed text
-  then gets a second pass to locate each bad run.
-- Exact comparison of UTF-8 or ASCII text can compare bytes directly once the
-  encoding is known to be good. ASCII-insensitive comparison can fold bytes.
-  UTF-16 and UTF-32 readers fold only the decoded ASCII characters.
-- With metering, plain ASCII runs can be compared in groups, keeping the same
-  credits and poll points. Tails, mismatches and non-ASCII text use single
-  steps. Cancellable comparisons still poll as configured.
-- Membership is a linear search through the allowed values that stops at the
-  first match. It is not a hash lookup.
-- The shared comparison helper checks the UTF-8 of `expected` for built-in and
-  custom validators alike. On fixed profiles without metering or cancellation,
-  an exact byte match skips that second scan (the text's own encoding check already covers
-  it); a mismatch still checks the whole pattern, including a malformed tail.
-  Metered or cancellable checks keep their original pattern-check credits and
-  polls. Don't assume patterns chosen at run time are free.
-- Custom settings, validator code and your sink add their own costs.
-- No heap allocation happens in the processor or the comparison helpers. Only a
-  bag you chose, or your own callbacks, may allocate. There is no string tree,
-  no per-value processor object, no normalization buffer and no source copy.
-
-### Measuring
-
-| Command | What it measures |
-| --- | --- |
-| `zig build test-string` | Tests the standalone module |
-| `zig build test-logical` | Tests the logical readers: positions, native encodings, bounded progress, agreement with the host decoders |
-| `zig build bench-string -Doptimize=fast` | Exact, ASCII-insensitive, Unicode-folding and custom checks |
-| `zig build bench-string-sessions -Doptimize=fast` | Metering and cancellation: time, credits, hook calls and state size, fixed and runtime policies, several budgets and intervals |
-| `zig build bench-logical-strings -Doptimize=fast` | Reader-bound checks on plain, DOT and markup text: short, long, Unicode and concatenation-heavy input, `run` versus budgets of 1 and 64, session size and credits. `-- --csv` writes the repository's benchmark CSV format. |
-| `zig build bench-string-integration -Doptimize=fast` | Host defaults, passthrough and processed attribute routes, including allocator-request totals |
-| `zig build bench-string-passthrough -Doptimize=fast` | Real DOT quote scanning against a simulated hand-off to string checks. It is not host integration. |
-| `zig build check-wasm` | Builds stripped Wasm programs for exact, ASCII-insensitive, Unicode-folding and non-comparing profiles, runs their exports with Node, and checks the folding table is left out where unused. `zig build check` includes it. |
-| `zig build perf-string -- --baseline HEAD` | A before/after report for your working tree against a Git revision. See [report options](PERFORMANCE.md#one-command-string-comparison). |
-
-`perf-string` suites are `native`, `sessions` (the default pair), `logical`,
-`integration` and `host-defaults`. For example:
-
-```sh
-zig build perf-string -- --baseline HEAD --suites logical,native,sessions
-zig build perf-string -- --baseline HEAD --suites host-defaults,integration \
-  --modes fast,safe,small --runs 5
-```
-
-`host-defaults` builds only the ordinary host operations on both sides, so
-string routes can't affect the binary-size or default-path numbers.
-`integration` also builds the routed profiles; rows that don't exist in the
-baseline are marked new rather than compared with a made-up baseline. Keeping
-the two suites apart stops code-layout changes in a mixed benchmark from looking
-like a cost that applications without string checks pay.
-
-This module doesn't touch the DOT or markup parsing hot paths. Measurements are
-in [performance](PERFORMANCE.md#standalone-strings).
-
 ## Logical readers
-
-> **Unreleased.** Not in 0.5.0.
 
 A *logical value* is what host text means after the host's own spelling rules
 are applied. In DOT, `"Sea" + "ttle"` means `Seattle`. In markup, `A&amp;B`
 means `A&B`. A *logical reader* walks such text one character at a time,
 without building a decoded copy, and tells you where each character came from
-in the original source.
+in the original source. Attribute routes use these readers for you; use them
+directly to read or [check](#validating-logical-values) a value yourself.
 
 | Reader | Reads | Decodes |
 | --- | --- | --- |
@@ -760,10 +821,10 @@ library functions.
 | `step()` | Returns `pending` (no character yet, call again), `scalar` (a character and its location), `end`, or `failure` |
 | `location()` | The whole original input as a location |
 | `contiguous()` | The unchanged contents as one borrowed view, when the reader knows that's safe; otherwise `null` |
-| `position()` | Where the reader is in the input, in bytes |
+| `position()` | Where the reader is in the input, in bytes from its start |
 | `fragment()`, `restarted()` | The input, and a fresh reader over the same input |
 | `encoding_kind` | The reader's encoding, at compile time |
-| `asciiRun()`, `skipAscii(count)` | Optional fast path; see [sessions and costs](#sessions-and-costs) |
+| `asciiRun()`, `skipAscii(count)` | Optional fast path; see [costs](#costs-and-measuring) |
 
 Readers don't emit diagnostics or decide severity. A failure is one of:
 
@@ -789,7 +850,7 @@ Readers don't emit diagnostics or decide severity. A failure is one of:
   are bytes too.
 - `Fragment.child` combines origins once. Never add an enclosing origin again.
 - `SourceLocation.mapping` is `exact` for one character's own spelling, or
-  `enclosing` for a whole-value highlight.
+  `enclosing` for a whole-value highlight from the DOT or markup reader.
 - `reader.location()` covers the whole original input, including DOT quotes and
   concatenation glue. An empty markup or plain value gives a zero-length
   location at its origin. An empty DOT string gives an enclosing location over
@@ -799,9 +860,9 @@ Readers don't emit diagnostics or decide severity. A failure is one of:
   fixes don't exist yet.
 - `contiguous()` returns the unchanged contents with their encoding and
   location, or `null`. It doesn't check validity or scan for a fast path. Plain
-  contents and unquoted DOT values return a view. Quoted or empty DOT values
-  and non-empty markup return `null`; empty markup returns a view. `null` means
-  "use `step()`", not "allocate a decoded string".
+  contents and unquoted DOT values return a view. Quoted, HTML-like or empty DOT
+  values and non-empty markup return `null`; empty markup returns a view.
+  `null` means "use `step()`", not "allocate a decoded string".
 - No tree, position table or decoded buffer is created. The source must stay
   unchanged and outlive readers and any locations or views you keep.
 - Reader fields are internal. Create readers with `init` and don't change their
@@ -842,12 +903,10 @@ Replay is still linear.
 
 You can pause between steps or check for cancellation before the next one.
 These are reader steps, not parser or string-session credits, and readers don't
-schedule work or poll anything themselves. [Binding a reader](#validating-logical-values)
-to a string profile adds session scheduling.
+schedule work or poll anything themselves. Binding a reader to a string profile
+adds session scheduling.
 
-## Validating logical values
-
-> **Unreleased.** Not in 0.5.0.
+### Validating logical values
 
 Bind a reader type to a string profile at compile time with `WithReader`. You
 get the same checks, settings, diagnostics and execution options, applied to the
@@ -869,89 +928,19 @@ std.debug.assert(result.valid());
 - `Text.WithReader(dot.identifier.LogicalReader(.utf8))` reads a quoted DOT
   concatenation as one value. `Text.WithReader(strings.LogicalReader(.utf8))`
   uses the same interface on plain contents.
+- The bound type has `parseAndValidate`, its own `Result` (with
+  `input_failure`), and a `Session` with the same methods and rules as
+  [plain sessions](#metering-cancellation-and-sessions). Turn on
+  `.execution.metering` to advance by budgets. `reset` checks the replacement
+  before discarding the current progress.
 - The reader's encoding must be one the string profile compiles (otherwise a
   compile error). An `options.encoding` that differs from the reader's gives
   `UnsupportedEncoding`. No encoding is guessed or converted.
 - Each call starts from the beginning of the input, even if you already
   stepped the reader. The reader's source and options are kept.
-- You can write your own reader. It must provide `encoding_kind`, `fragment()`,
-  `restarted()`, `step()`, `location()`, `contiguous()` and `position()`, keep
-  each step bounded, never change the source, and be safe to copy or move
-  between steps. Binding it is not a sandbox.
-
-### One validator interface
-
-Plain and decoded values use the same `State(Context)` / `step` and optional
-`check` interface. The built-in equality and membership checks use it too,
-including ASCII-only and full Unicode folding. Patterns stay UTF-8 whatever the
-source encoding.
-
-A portable validator uses only:
-
-- `value.location()` and `value.contiguous()`;
-- `context.readStep(&cursor, value)`, where the cursor (`Context.Cursor`)
-  starts as `.{}` and lives in your state. It returns `pending`, `scalar` (a
-  character plus its original location), `end` or `stopped`. `pending` is not
-  the end;
-- the comparison helpers, with their usual rules.
-
-Rules:
-
-- In a session, call `readStep` at most once per `step`. A second call gives
-  `invalid_validator`.
-- Other work in `step` must still be bounded.
-- Never compare `contiguous().bytes` without taking its encoding into account.
-
-```zig
-const NoAmpersands = struct {
-    pub const Settings = void;
-    pub const defaults: Settings = {};
-    pub const uses_comparison = false;
-    pub fn State(comptime Context: type) type {
-        return struct { cursor: Context.Cursor = .{} };
-    }
-    pub fn step(state: anytype, value: anytype, _: Settings,
-                context: anytype) strings.Step {
-        return switch (context.readStep(&state.cursor, value)) {
-            .pending => .pending,
-            .stopped => .stopped,
-            .end => .passed,
-            .scalar => |item| blk: {
-                if (item.codepoint == '&' and
-                    !context.report(.{ .at = item.location }))
-                    break :blk .stopped;
-                break :blk .pending;
-            },
-        };
-    }
-};
-```
-
-Bind it with `.custom = NoAmpersands` and `.policy.validation.custom = .err`.
-It runs unchanged on plain text and on any bound reader. Validators that use
-`value.bytes` or `cursor()` still work on plain text. Decoded values
-deliberately don't expose the raw spelling as if it were the decoded text.
-Don't keep the value, the context or pointers to them across calls; keep
-cursors and locations in your state instead.
-
-### Findings and unavailable input
-
-- Use `Finding.at` and `related_at` for locations. They are already source
-  locations and are **not moved again**. A finding at the `&` above covers all
-  of `&amp;`. For UTF-16 and UTF-32 text, spans cover every byte of each code
-  unit. Without `at`, the finding highlights the whole original value,
-  including DOT quotes and glue.
-- `detail`, severity, fail-fast, sink stops and the generic failure finding
-  work as for plain text.
-- Plain and bound contexts both check that a location lies inside the value,
-  that its `segment_start` is consistent, and (for UTF-16 and UTF-32) that it is
-  aligned to code units, in every build mode. Combining `at` with `span`, or
-  `related_at` with `related`, is invalid.
-- Bound contexts reject `span`, `related` and `fix`, even a fix that
-  `diagnostics.fixes` would filter out. Local byte ranges can't describe edits to
-  host text. A location is a highlight, not proof that a range can be edited,
-  and these checks don't prove a hand-made location came from the reader.
-  Host-aware replacements don't exist yet.
+- Your validator gets a decoded value; see
+  [what a validator sees](#what-a-validator-sees). Findings rules are in
+  [findings](#findings).
 
 Before any check runs, the binding reads the **whole logical value**. If the
 reader fails (an unresolved reference, bad encoding, malformed host spelling,
@@ -966,258 +955,215 @@ or an unsupported part):
 
 So an early mismatch or an empty `one_of` list can't hide a bad tail. A
 completed read covers what the reader reads; it doesn't cover skipped DOT
-comment bytes or the full host grammar. The plain `Result` has no
-`input_failure` field and pays nothing for it.
+comment bytes or the full host grammar.
 
-### Sessions and costs
+You can write your own reader. It must provide `encoding_kind`, `fragment()`,
+`restarted()`, `step()`, `location()`, `contiguous()` and `position()`, keep
+each step bounded, never change the source, and be safe to copy or move between
+steps. `asciiRun()` and `skipAscii(count)` are optional. Binding a reader is not
+a sandbox.
 
-The bound type has `Session.init`, `advance`, `run`, `result`, `cancel`,
-`reset` and `deinit`, with the same rules as plain sessions. Turn on
-`.execution.metering` to advance by budgets; runtime overrides need
-`runtime_policy = true` as usual. `reset` checks the replacement before
-discarding the current progress.
+## Metering, cancellation and sessions
 
-Credits:
+*Metering* lets you check text in small steps. A *session* does at most `N`
+*credits* of work per `advance(N)` call and then returns, so a long check
+doesn't block your event loop. *Cancellation* lets a hook you supply stop the
+work. These use the same setting names and session lifecycle as DOT and markup
+(see [parsing in small steps](EXECUTION.md)).
 
-- One credit of the reading pass does at most one reader step.
-- A comparison step does at most one reader step plus a bounded amount of
-  pattern, character or folding work, or one pattern-checking step.
-- Long references and comments between DOT parts return `pending` along the
-  way; they are not hidden in one credit.
-- Totals don't depend on how you split the budget. Cancellation is checked on
-  entry and at the configured interval. Finished operations stay finished.
-- `source_frontier` is the furthest byte the reading pass has reached. It is not
-  a count of decoded characters or finished checks, and replayed references
-  never move it backwards.
+```zig
+const Text = strings.Profile(.{ .policy = .{
+    .execution = .{
+        .metering = true,             // default false
+        .cancellation = true,         // default false; independent of metering
+        .cancellation_interval = 1,   // positive, default 1
+    },
+    .validation = .{ .equals = .{ .expected = "Seattle", .severity = .err } },
+} });
+var bag = Text.GrowableDiagnosticBag.init(allocator, .{});
+defer bag.deinit();
+var session = try Text.Session.init(
+    .{ .bytes = source, .origin = 0 }, bag.sink(),
+    .{ .cancellation = cancel_hook }, // a strings.Cancellation you own
+);
+defer session.deinit();
+while (true) {
+    const progress = session.advance(64);
+    // At most 64 credits were used. Return to your event loop here if needed.
+    if (progress.outcome != null) break;
+}
+const result = session.result().?;
+```
 
-Speed:
+| Session method | What it does |
+| --- | --- |
+| `Session.init(fragment, sink, options)` | Prepares a session. Returns an error before any work if the input or settings are bad. |
+| `advance(budget) Progress` | Does at most `budget` credits of work. Needs metering: on a fixed profile without it this is a compile error; on a runtime profile it returns `error.MeteringDisabled` (so use `try`). |
+| `run() Result` | Runs to the end with no credit limit |
+| `result() ?Result` | `null` until the session has finished, including while paused |
+| `cancel() Result` | Stops unfinished work. Creates no input findings. |
+| `reset(fragment, sink, options)` | Starts a fresh check. If the new input or settings are invalid, the old session is left as it was. |
+| `deinit()` | The same as `cancel()`. There is nothing to free. |
 
-- Plain-text checking is compiled separately and doesn't pay for any of this.
-- Bound checks can do 16 unchanged ASCII steps at once, using the same optional
-  validator `batch` contract. Each byte still costs its own credit. A group
-  never crosses the remaining budget or the next cancellation poll, and never
-  skips a final step, finding, reference, escape or half-finished fold.
-- Values shorter than 64 bytes, small budgets, short cancellation intervals,
-  UTF-16 and UTF-32, and readers without the fast path use single steps.
-- The reader fast path is optional: `asciiRun()` returns an unchanged ASCII run
-  without moving the reader, and `skipAscii(count)` moves over a run it has
-  checked, or returns `false` and changes nothing. A reader may only expose
-  bytes that each equal one plain step. The built-in readers expose 16 bytes at
-  a time. Custom readers need neither method, and validators without `batch`
-  keep using `step`.
+| Option | When it exists | Meaning |
+| --- | --- | --- |
+| `encoding` | always | The text's encoding ([source encodings](#source-encodings)) |
+| `policy` | `runtime_policy = true` | A per-call settings patch, fixed at `init`/`reset` |
+| `cancellation` | runtime profiles, or when `execution.cancellation` is on | An optional borrowed hook |
+
+| `Progress` field | Meaning |
+| --- | --- |
+| `outcome` | `null` while unfinished, otherwise the `completion` |
+| `work_used` | Credits used by this call only |
+| `source_frontier` | How far the encoding pass (or a bound reader's reading pass) has read, in bytes from the start of the fragment. It stays at the full length while the content checks run, and replayed references never move it backwards. It is not a count of characters or finished checks. |
+| `stage` | `encoding`, `equals`, `one_of`, `custom` or `done` |
+
+- `parseAndValidate` and `Session.run()` both run to completion. If metering or
+  cancellation is on, they use the same bounded steps internally.
+- `advance(0)` does no work, but still checks for cancellation.
+- Once a session has finished, further calls do no work, don't poll, and return
+  the same result.
+- `strings.BoundedSession` is a ready-made session type with metering on and no
+  content checks (it checks the encoding only).
+- Sessions can be moved between calls. Don't drive one from two threads at once.
+  A sink or validator must not call any method of the session that is running
+  it. A cancellation hook may call that session's `cancel()` and return
+  `false`; the session still ends as `cancelled`, without running another
+  validation step or spending another credit. It must not call any other
+  session method.
+
+### Credit and cancellation guarantees
+
+One credit runs one bounded step. A built-in step does one of these:
+
+- decodes one character (at most four bytes) of the text or of a pattern, or
+  skips one malformed code unit;
+- with a bound reader, does one reader step;
+- compares at most one character from each side (with a bound reader, after at
+  most one reader step), including one character of a Unicode folding
+  expansion;
+- emits a finding, finishes a check or candidate value, or moves to the next
+  stage. A comparison that finishes may also emit its one generic finding in
+  the same step.
+
+What that means for you:
+
+- Credits are **not bytes or time**. They are not the same unit as DOT or
+  markup credits.
+- A budget of 1 always makes progress.
+- Splitting the same work into different budgets gives the same total credits,
+  findings and result.
+- No built-in step hides a scan of a whole value or a whole list. A membership
+  check remembers which allowed value it was comparing, and folding remembers a
+  half-finished expansion, across pauses. Long references and comments between
+  DOT parts return `pending` along the way.
+
+Cancellation, when enabled:
+
+- is checked on every call that still has work, including `advance(0)`, and at
+  most `cancellation_interval` steps apart;
+- larger intervals don't change credit counts and never let `advance` go over
+  its budget;
+- leaves a check that was running as `incomplete`, and later checks as
+  `not_run`;
+- loses to a result that has already finished.
+
+The module creates no clocks, threads or locks. You own the hook: its lifetime,
+its thread safety and its cost. The hook only answers "stop or not"; apart from
+`cancel()`, it must not call methods on the session.
+
+Not counted in credits:
+
+- preparing the fragment and policy at `init`/`reset`, including checking a
+  runtime patch's patterns and calling `validateSettings`. This can't be paused;
+- the time your sink and hook take. They run synchronously, so credits don't
+  bound them.
+
+## Costs and measuring
 
 Memory:
 
-- No decoded copy and no source-sized position table. A session holds the
-  reader, the reading-pass cursor and the cursors of active validators. Check
-  `@sizeOf(Label.Session)` for a given profile.
-- Each check, and each `one_of` candidate, may read and decode the value again.
+- No heap allocation happens in the processor, the readers or the comparison
+  helpers. Only a bag you chose, or your own callbacks, may allocate. There is
+  no string tree, no per-value processor object, no normalization buffer, no
+  decoded copy and no source copy.
+- Session storage has a fixed size: it covers only the compiled rules, folding
+  support and, for a bound reader, the reader and the cursors of active
+  validators. It doesn't grow with the text or the number of allowed values.
+  Runtime profiles keep state for every rule they might enable. Check
+  `@sizeOf(Text.Session)` for a given profile.
 - Diagnostic bags cost whatever memory you gave them.
-- Bound execution still does reader and position-tracking work that plain
-  contiguous text doesn't.
 
-## Attribute processing in DOT and markup
+Time:
 
-> **Unreleased.** Not in 0.5.0.
+- With metering and cancellation both off, a one-shot check has no session
+  state, credit counters or cancellation polling. UTF-8 text is then checked
+  with the standard library's validator, which skips ASCII runs quickly;
+  malformed text gets a second pass to locate each bad run.
+- With either on, checks run in bounded steps, even through
+  `parseAndValidate` or `Session.run`. Larger budgets can cut resume and
+  per-step overhead, but never reduce the credits charged.
+- In bounded steps, plain ASCII runs of 16 bytes can be checked or compared in
+  one group. Each byte still costs its own credit, and a group never crosses
+  the remaining budget or the next cancellation poll. Budgets or cancellation
+  intervals below 16, tails, mismatches, non-ASCII text, and UTF-16 or UTF-32
+  text use single steps; so do bound values shorter than 64 bytes and readers
+  without `asciiRun()`/`skipAscii()`. A group never skips a final step,
+  finding, reference, escape or half-finished fold.
+- The encoding is checked before the rules run; comparisons may read the text
+  again. With a bound reader, each check and each `one_of` candidate may read
+  and decode the value again, and position tracking costs more than plain
+  contiguous text. Plain-text checking is compiled separately and doesn't pay
+  for reader support.
+- Exact comparison of UTF-8 or ASCII text can compare bytes directly once the
+  encoding is known to be good. ASCII-insensitive comparison can fold bytes.
+  UTF-16 and UTF-32 readers fold only the decoded ASCII characters.
+- Membership is a linear search through the allowed values that stops at the
+  first match. It is not a hash lookup.
+- The comparison helper checks the UTF-8 of `expected` for built-in and custom
+  validators alike. On fixed profiles without metering or cancellation, an
+  exact byte match skips that scan (the text's own encoding check already
+  covers it); a mismatch still checks the whole pattern, including a malformed
+  tail. Don't assume patterns chosen at run time are free.
+- Custom settings, validator code and your sink add their own costs.
 
-DOT and markup profiles can send attribute values to a string profile while
-they parse. You bind the string profile at compile time and choose, per
-attribute name, what happens to its value. A *route* is that choice:
+Linked code:
 
-| Route | What happens |
+- Unused folding code is left out of the binary; see [comparison](#comparison).
+- This module doesn't touch the DOT or markup parsing hot paths.
+- Attribute routing: profiles with no active route are the original host
+  profile type, with no attribute walk, summary, diagnostic union or string
+  state. Active routes add name matching, reader-bound checking, a fixed-size
+  summary and session state, and a diagnostic union sized for the largest
+  payload. Host pools, diagnostic bags and your callbacks keep their own costs.
+
+### Measuring
+
+Measurements are in [performance](PERFORMANCE.md#standalone-strings) and
+[attribute string processing](PERFORMANCE.md#attribute-string-processing).
+
+| Command | What it measures |
 | --- | --- |
-| `.passthrough` | The value is left alone (the default) |
-| `.process` | The value is decoded and checked by the bound string profile with its own baseline settings |
-| `.{ .process = child_policy }` | The same, with `child_policy` applied on top of the string profile's baseline |
-| `.none` | String values are reported as unsupported, using the host's `diagnostics.unsupported` severity |
+| `zig build test-string` | Tests the standalone module |
+| `zig build test-logical` | Tests the logical readers: positions, native encodings, bounded progress, agreement with the host decoders |
+| `zig build bench-string -Doptimize=fast` | Exact, ASCII-insensitive, Unicode-folding and custom checks |
+| `zig build bench-string-sessions -Doptimize=fast` | Metering and cancellation: time, credits, hook calls and state size, fixed and runtime policies, several budgets and intervals |
+| `zig build bench-logical-strings -Doptimize=fast` | Reader-bound checks on plain, DOT and markup text: short, long, Unicode and concatenation-heavy input, `run` versus budgets of 1 and 64, session size and credits. `-- --csv` writes the repository's benchmark CSV format. |
+| `zig build bench-string-integration -Doptimize=fast` | Host defaults, passthrough and processed attribute routes, including allocator-request totals |
+| `zig build bench-string-passthrough -Doptimize=fast` | Real DOT quote scanning against a simulated hand-off to string checks. It is not host integration. |
+| `zig build check-wasm` | Builds stripped Wasm programs for exact, ASCII-insensitive, Unicode-folding and non-comparing profiles, runs their exports with Node, and checks the folding table is left out where unused. `zig build check` includes it. |
+| `zig build perf-string -- --baseline HEAD` | A before/after report for your working tree against a Git revision. See [report options](PERFORMANCE.md#one-command-string-comparison). |
 
-Binding a string profile does **not** turn checking on: every route defaults to
-`.passthrough`. Only `.process` runs the string profile.
+`perf-string` suites are `native`, `sessions` (the default pair), `logical`,
+`integration` and `host-defaults`. `host-defaults` builds only the ordinary
+host operations, so string routes can't affect its binary-size or default-path
+numbers; `integration` also builds the routed profiles and marks rows the
+baseline lacks as new. For example:
 
-```zig
-const Text = strings.Profile(.{});
-const city_policy = Text.Policy{
-    .validation = .{
-        .one_of = .{ .values = &.{ "SF", "Seattle" }, .severity = .err },
-    },
-};
-const Parser = dot.Profile(.{
-    .processors = .{ .string = Text },
-    .policy = .{
-        .string = .passthrough,
-        .attributes = .{
-            .label = .{ .string = .{ .process = city_policy } },
-            .description = .{ .string = .passthrough },
-            .restricted = .{ .string = .none },
-        },
-    },
-});
-var bag = Parser.GrowableDiagnosticBag.init(allocator, .{});
-defer bag.deinit();
-var result = try Parser.parseAndValidate(
-    allocator, "graph { a[label=\"Sea\" + \"ttle\"] }", bag.sink(), .{},
-);
-defer result.deinit(allocator);
-std.debug.assert(result.documentValid());
+```sh
+zig build perf-string -- --baseline HEAD --suites host-defaults,integration \
+  --modes fast,safe,small --runs 5
 ```
-
-- `markup.Profile` takes the same `.processors.string`, `.policy.string` and
-  `.policy.attributes` fields. Its input is still a `Fragment`, and its result's
-  `deinit()` takes no allocator.
-- Markup hands over decoded attribute contents: `A&amp;B` is checked as `A&B`,
-  and findings point back at the original `&amp;`.
-- If you bind such a markup profile into DOT, its string checks run too:
-  during parsing, in reused workspaces, and for delayed markup processing. Their
-  results count toward that label's validity.
-- All stages can share one bag and one console renderer.
-
-### Selection and precedence
-
-| Situation | Route used |
-| --- | --- |
-| The attribute has an entry with `.string` | That route, including an explicit `.none` or `.passthrough` |
-| The entry has no `.string`, or no entry matches | The host's `.policy.string` |
-| `.policy.string` is omitted | `.passthrough`, even with a string profile bound |
-| `.process` | The string profile's baseline, unchanged |
-| `.{ .process = child_policy }` | The baseline with `child_policy` applied |
-| The string profile has `runtime_policy = true` | The operation's `.string.policy` is applied on top of each processing route's settings |
-
-- `child_policy` is applied like any [settings patch](#changing-settings-per-call):
-  `equals` and `one_of` settings replace the whole setting; other fields you
-  leave out are inherited.
-- String profiles, route names and route choices are fixed at compile time.
-  There is no run-time registry.
-- Per-call options: host settings go under `.dot` (DOT) or `.markup` (markup);
-  the string profile's runtime patch and cancellation hook go under `.string`.
-  A route's `child_policy` can turn on cancellation for the string profile.
-- The host picks the source encoding; the string profile can't reinterpret it.
-  If the string profile lists `source_encodings`, the host compiles those
-  encodings as well; if it doesn't, it follows the host.
-
-Matching attribute names:
-
-- DOT compares the logical attribute name exactly, so a quoted or concatenated
-  key such as `"la"+"bel"` matches `label`. It visits every written attribute
-  pair and every standalone assignment (`label=x;`). It doesn't apply graph
-  defaults or merge declarations.
-- Markup compares names exactly in structural mode and ignoring ASCII case in
-  Graphviz mode. Route names that differ only in ASCII case are a compile error
-  when Graphviz mode is possible.
-- Route names are UTF-8, whatever the source encoding.
-
-What reaches the string profile:
-
-- Only attribute **values**. Identifiers elsewhere, markup text, comments and
-  attribute names are never routed.
-- A DOT value that is entirely HTML-like (`<...>`) belongs to the markup path
-  and never reaches a string validator.
-- A DOT concatenation that mixes quoted and HTML-like parts can't be turned into
-  plain text. With `.process` it counts as `unavailable`; with `.none` it is
-  reported as unsupported; with `.passthrough` it is left alone.
-- Routes support only `.string`. Any other field in a route entry is a compile
-  error. Markup handling of whole labels is unchanged.
-
-`.none` needs no string profile. The host's `diagnostics.unsupported` decides
-between an error, a warning or silence (default `.err`); silence creates no
-diagnostic. A rejected value, or one that fails its checks, is never retried
-with another route.
-
-### Results, scheduling and costs
-
-With at least one route that isn't `.passthrough`, the profile returns a
-combined result:
-
-| Member | Meaning |
-| --- | --- |
-| `result.host` | The ordinary host result |
-| `result.string` | A small fixed-size summary of the string work (next table) |
-| `documentValid()` | Host accepted the document **and** all requested string work completed without errors |
-| `scopeComplete()` | The host document is complete. It says nothing about strings. |
-| `subtreeComplete()` | The host's completeness check (for DOT with markup, including the labels), plus string coverage complete with nothing unavailable |
-| `deinit(allocator)` (DOT), `deinit()` (markup) | Frees the host result |
-| `stopped()`, `has_errors` | Markup only: whether the host or strings stopped early, and whether any errors were found |
-
-| `result.string` field | Meaning |
-| --- | --- |
-| `complete` | The attribute walk finished over a complete host tree. It doesn't mean every check passed. |
-| `processed`, `passed` | Values checked, and values that passed |
-| `passthrough` | Values left alone |
-| `unsupported` | Values rejected by a `.none` route |
-| `unavailable` | Values that couldn't be read as plain text |
-| `errors`, `warnings` | Totals across all values |
-| `delivery`, `diagnostic_stop` | Whether delivery to the sink failed, and why the sink stopped |
-| `stop` | Why the walk stopped early: `parent_error`, `cancelled`, `invalid_validator` or `diagnostic_stop` |
-| `first_unavailable` | The reason and location of the first unavailable value |
-| `valid()`, `stopped()` | Summary checks used by the result methods above |
-
-No per-attribute list and no decoded strings are kept.
-
-Order of work:
-
-- The host parses (and validates) first. Then strings visit the kept attributes
-  in source order. Diagnostics follow this stage order; they are not sorted by
-  position across stages.
-- String checks run only if the host finished without stopping: its outcome is
-  success, or recovered syntax errors under `on_error = .collect`, with no sink
-  stop and no failed delivery. Under `.collect`, ordinary host validation errors
-  don't prevent them. Under `.fail_fast`, any host error does. Other host stops
-  (cancellation, limits, unsupported input) also prevent them.
-- A string profile's own fail-fast ends the check of that value. A collecting
-  host goes on to the other values.
-- Sink stops, cancellation and `invalid_validator` stop the whole walk.
-- With [partial results](EDITORS.md#keep-the-finished-part-of-a-dot-file), the
-  kept attributes are checked but `complete` stays false. With no tree at all,
-  string checks don't run; that is not reported as checked input.
-
-Underlying host API and delayed checks:
-
-- `Parser.Outer` is the underlying host profile (sessions, fixed storage and so
-  on). For DOT with markup bound, it is the markup composition.
-- `processStrings` checks a document you already have, later. It allocates
-  nothing and returns a separate summary; it doesn't change an earlier result.
-  Pass a document this profile's parser produced (hand-edited documents are not
-  supported). Values and their source stay borrowed.
-
-```zig
-// DOT document, same routed profile and diagnostic type:
-const checked = try Parser.processStrings(&document, bag.sink(), .{});
-// Markup also takes the fragment's original origin:
-const checked_markup = try MarkupParser.processStrings(
-    &markup_document, original_origin, markup_bag.sink(), .{},
-);
-```
-
-Markup reference and whitespace rules come from the host markup profile:
-
-- Attribute values use the five XML references when the markup profile is in
-  Graphviz mode with its `validation.references` rule off. Otherwise they use
-  that rule's `catalog` setting (`.xml_predefined` unless you changed it).
-  Graphviz's HTML 4 names apply to text, not attribute values, by default.
-- In Graphviz mode, literal tabs and newlines in values become spaces; numeric
-  references keep their decoded character.
-- The markup `syntax.malformed_reference` setting decides whether a malformed
-  reference is read literally.
-- An unresolved reference can't pass a string check just because the host
-  doesn't report it. The value counts as `unavailable`, without a duplicate
-  finding.
-
-Costs:
-
-- Profiles with no active route return the original host profile type. No
-  attribute walk, summary, diagnostic union or string state is added.
-- Active routes add name matching, reader-bound checking, a fixed-size summary
-  and session state, and a diagnostic union sized for the largest payload.
-- The library adds no heap allocation for routing or built-in checks. Host
-  pools, diagnostic bags and your callbacks keep their own costs.
-- Markup keeps its fixed-storage and reusable-workspace entry points
-  (`prepare`, `parseAndValidateIn`, `initWorkspace`). The routed DOT operation
-  is `parseAndValidate` with an allocator; for sessions, use `Parser.Outer`,
-  which doesn't run string checks.
-
-`zig build bench-string-integration -Doptimize=fast` measures default,
-passthrough and processing costs, including allocator-request totals. See
-[measuring](#measuring) for before/after reports and
-[performance](PERFORMANCE.md#attribute-string-processing) for measurements.
 
 ## Not available yet
 
@@ -1226,7 +1172,8 @@ passthrough and processing costs, including allocator-request totals. See
   across concatenated parts.
 - Checking attributes without a kept tree, for example after syntax was
   discarded, or from [DOT events](EVENTS.md).
-- Routed DOT sessions or fixed-storage routed DOT parsing.
+- Routed DOT sessions or fixed-storage routed DOT parsing (use `Parser.Outer`,
+  which doesn't run string checks).
 - Per-attribute markup routing (`.markup` in a route entry).
 - A regex engine, and Unicode normalization.
 

@@ -30,6 +30,18 @@ The markup parser uses the same system with `markup.Profile(...)`. This page
 explains the shared parts and DOT's own settings. Markup's own settings are in
 [markup settings](MARKUP.md#settings).
 
+| You want to… | Section |
+| --- | --- |
+| start from a ready-made set of settings | [Presets](#presets) |
+| accept common mistakes like `a;;` or `-->` | [Lenient syntax](#lenient-syntax) |
+| add checks, such as repeated keys or misspelled Graphviz names | [Optional checks](#optional-checks) |
+| decide what `->` and `--` mean in a `graph` | [Graph kinds and edge operators](#graph-kinds-and-edge-operators) |
+| cap statements, attributes or nesting | [Limits and other settings](#limits-and-other-settings) |
+| parse input from people you don't trust | [Untrusted input](#untrusted-input) |
+| choose settings per call | [Changing settings at run time](#changing-settings-at-run-time) |
+| check HTML-like labels or string values while parsing | [Adding a label processor](#adding-a-label-processor), [String rules](#string-rules-for-attribute-values) |
+| look up one setting | [All DOT settings](#all-dot-settings) |
+
 ## Profile options
 
 `dot.Profile(...)` takes these options:
@@ -43,7 +55,9 @@ explains the shared parts and DOT's own settings. Markup's own settings are in
 | `.processors.string` | (unreleased) A string processor that checks chosen attribute values. Binding it checks nothing until `.policy.string` or `.policy.attributes` asks for it. See [string rules](#string-rules-for-attribute-values). |
 
 `markup.Profile(...)` takes `.policy`, `.runtime_policy`, `.source_encodings`
-and (unreleased) `.processors.string` in the same way.
+and (unreleased) `.processors.string` in the same way. It also takes
+(unreleased) `.ports`, which keeps what
+[label port lookup](MARKUP.md#label-port-eligibility) needs.
 
 ## Presets
 
@@ -132,20 +146,19 @@ hide the result.
 | Setting, under `validation` | Default | Reports |
 | --- | --- | --- |
 | `ambiguous_numeral` | `.warning` | A number that runs into a letter or dot, like `1e3` (read as `1` and `e3`, as Graphviz does) |
-| `invalid_encoding` | `.off` | Text that isn't valid in the file's encoding, anywhere except inside HTML-like labels (`invalid_utf8` in 0.4.0) |
+| `invalid_encoding` | `.off` | Text that isn't valid in the file's encoding, anywhere except inside HTML-like labels |
 | `repeated_attribute` | `.off` | The same key twice on one statement, like `[color=red, color=blue]` |
 | `graphviz.unknown_attribute` (unreleased) | `.off` | A key that isn't in the [Graphviz attribute catalog](#optional-graphviz-attribute-catalog) |
 | `restrictions.graph_kinds.undigraph` | `.off` | The graph is undirected |
 | `restrictions.graph_kinds.digraph` | `.off` | The graph is directed |
-| `restrictions.graph_kinds.generic` | `.off` | The graph mixes directions (see below) |
+| `restrictions.graph_kinds.generic` | `.off` | The graph mixes directions (see [graph kinds](#graph-kinds-and-edge-operators)) |
 | `restrictions.ports` | `.off` | Any node mention with a port, like `a:out` |
 | `restrictions.subgraphs` | `.off` | Any subgraph |
 
 `invalid_encoding` checks names, strings, comments and the space between, using
 the file's encoding: UTF-8 by default, or ASCII, UTF-16 or UTF-32. It skips the
 inside of HTML-like labels. Those are checked by the label checker's own
-`invalid_encoding`, and not at all when labels aren't checked. 0.4.0's
-`invalid_utf8` checked them too. See
+`invalid_encoding`, and not at all when labels aren't checked. See
 [checking that the text is valid](ENCODINGS.md#checking-that-the-text-is-valid).
 
 Restrictions are for programs that can't handle some feature. For example, a
@@ -176,8 +189,7 @@ const checked = Checks.validate(&document, bag.sink(), .{
 
 - `dot.requiredValidationScratch(&document)` gives the exact
   number of entries needed, without reading the source or allocating. Each
-  entry is 16 bytes. 0.4.0 doesn't have it; use `document.attributes.len`
-  there, which is always enough.
+  entry is 16 bytes.
 - The array is reused from one attribute list to the next, so it needs about
   as many entries as the longest list, not the whole file. It is never more
   than `document.attributes.len`. Lists with zero or one attribute need none.
@@ -220,9 +232,8 @@ are descriptive text from that table. The name check uses none of them.
 
 The catalog only checks names. It does **not** check values, apply defaults,
 check that an attribute is used on the right kind of object, or suggest
-spellings. On request, [Graphviz IR reads](IR.md#graphviz-read-behavior)
-check one effective attribute's target and its [numeric minimum](IR.md#numeric-graphviz-attributes)
-or [exact enum spelling](IR.md#graphviz-enum-attributes).
+spellings. To check the value of a few Graphviz attributes, such as `width`
+or `rankdir`, read it through the [semantic graph](IR_VALUES.md) (unreleased).
 
 ### Graph kinds and edge operators
 
@@ -264,8 +275,8 @@ while (edges.next()) |edge| {
 _ = kind;
 ```
 
-`effectiveKind` returns `?GraphKind` (0.4.0 returns `GraphKind`).
-It is `null` only for an [unfinished document](EDITORS.md#keep-the-finished-part-of-a-dot-file)
+`effectiveKind` returns `?GraphKind`. It is `null` only for an
+[unfinished document](EDITORS.md#keep-the-finished-part-of-a-dot-file)
 under `.auto` with no `->` kept yet, because the missing part could still make
 it generic. Complete documents always have a kind. Under `.auto`, operators are
 still read as written while the kind is unknown, and graph-kind restrictions
@@ -289,21 +300,17 @@ off. See [comments](READING_DOCUMENTS.md#comments) and
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `limits.max_statements` | no limit | Most statements allowed |
+| `limits.max_statements` | no limit | Most statements allowed, in every scope |
 | `limits.max_attributes` | no limit | Most `key=value` pairs allowed, including `key = value` statements |
 | `limits.max_nesting` | no limit | Deepest subgraph nesting allowed (the document is level 0) |
 | `limits.max_comments` | no limit | Most comments kept when comment retention is on |
 | `retention.comments` | `false` | Keep comments in the document. See [keeping comments](#keeping-comments). |
 | `retention.partial` | `false` | Keep the finished part of the file after an error. See [Using it in an editor](EDITORS.md#keep-the-finished-part-of-a-dot-file). |
 | `retention.markup` | `false` | Keep the tree of each checked label. See [keeping label trees](EDITORS.md#keep-the-label-trees-from-a-dot-file). |
-| `on_error` | `.collect` | Keep looking after an error, or `.fail_fast` to stop at the first. See [errors](ERRORS.md#keep-going-or-stop-at-the-first-error). |
-| `scanner` | `.scalar` | Which text scanner to use. See [scanners](EXECUTION.md#two-scanners). |
-| `execution.metering` | `false` | Allow parsing in small steps. See [EXECUTION.md](EXECUTION.md). |
-| `execution.cancellation` | `false` | Allow cancelling through a callback. See [EXECUTION.md](EXECUTION.md). |
-| `execution.cancellation_interval` (unreleased) | `1` | The most work steps between two calls to your cancel check, with or without metering. See [cancellation interval](EXECUTION.md#cancellation-interval). |
 | `markup` | `.process` with a label checker bound, otherwise `.passthrough` | Check HTML-like values with the label checker (`.process`), keep them unchecked (`.passthrough`), or report them as unsupported (`.none`). See [what happens by default](LABELS.md#what-happens-by-default). |
-| `diagnostics.fixes` | `.all` | Which suggested fixes to include: `.all`, `.machine_applicable` or `.off` |
-| `diagnostics.unsupported` | `.err` | How to report unsupported input: `.err`, `.warning` or `.silent` |
+
+`on_error`, `scanner`, `execution` and `diagnostics` are in
+[settings both parsers share](#settings-both-parsers-share).
 
 Hitting a limit gives the outcome `.resource_exhausted`. That means "too big
 for your settings", not "invalid". Limits count items; they don't reserve
@@ -327,7 +334,7 @@ from `markup.presets.untrusted`, which already sets finite
    setting. Positions are 32-bit, so 4 GiB is the hard ceiling, which is far
    too big for a server.
 2. **Set all three limits** (`max_statements`, `max_attributes`,
-   `max_nesting`).
+   `max_nesting`), and `max_comments` if you keep comments.
 3. **Bound the other memory too.** Use fixed buffers, or an allocator with a
    cap. The default growable bag already stops at 1,024 diagnostics.
 4. **Bound the time** if that matters to you. Use
@@ -351,9 +358,12 @@ What the library does and doesn't guarantee:
   can't overflow the stack, and parse time grows roughly in step with input
   size.
 - **Optional checks cost more.** The encoding check is another pass over the
-  input, and the repeated-attribute check sorts each statement's keys. DOT
-  validation can't yet be split into steps or cancelled. Markup validation can
-  be cancelled, but not split into steps.
+  input, and the repeated-attribute check sorts each statement's keys.
+- **Validation isn't metered.** DOT validation (`validate`, and the validation
+  step of `parseAndValidate`) can't be split into steps or cancelled. Markup
+  validation can be cancelled, but not split into steps. (unreleased) The
+  [semantic graph's event sessions](IR_CONTROL.md) do run DOT validation within
+  their budget.
 - **Limits are off by default.** Without the budgets above, a large input can
   still use a lot of memory and time. The library gives you the controls; it
   doesn't choose the numbers for you.
@@ -384,7 +394,7 @@ defer result.deinit(allocator);
   matching error.
 - (unreleased) Markup runtime profiles work the same way: their functions,
   including `prepare` and session `init` and `reset`, return an error union
-  too.
+  too. In 0.5.0 they didn't.
 
 These are the DOT configuration errors. In a profile without run-time
 settings, the same mistakes are compile errors.
@@ -423,47 +433,7 @@ a run-time patch. The processor keeps its own settings, separate from DOT's.
 - [Markup settings](MARKUP.md#settings) lists the built-in processor's
   settings.
 
-## All DOT settings
-
-Every field of `dot.Policy`, with its default and where it is explained:
-
-| Setting | Values | Default | See |
-| --- | --- | --- | --- |
-| `syntax.empty_statement` | `.reject`, `.warn`, `.accept` | `.reject` | [Lenient syntax](#lenient-syntax) |
-| `syntax.long_operator` | `.reject`, `.warn`, `.accept` | `.reject` | [Lenient syntax](#lenient-syntax) |
-| `syntax.bare_dash.acceptance` | `.reject`, `.warn`, `.accept` | `.reject` | [Lenient syntax](#lenient-syntax) |
-| `syntax.bare_dash.interpretation` | `.from_keyword` | `.from_keyword` | [Lenient syntax](#lenient-syntax) |
-| `validation.ambiguous_numeral` | `.err`, `.warning`, `.off` | `.warning` | [Optional checks](#optional-checks) |
-| `validation.invalid_encoding` | `.err`, `.warning`, `.off` | `.off` | [Optional checks](#optional-checks) (`invalid_utf8` in 0.4.0) |
-| `validation.repeated_attribute` | `.err`, `.warning`, `.off` | `.off` | [Optional checks](#optional-checks) |
-| `validation.graphviz.unknown_attribute` (unreleased) | `.err`, `.warning`, `.off` | `.off` | [Graphviz catalog](#optional-graphviz-attribute-catalog) |
-| `validation.restrictions.graph_kinds.undigraph` | `.err`, `.warning`, `.off` | `.off` | [Optional checks](#optional-checks) |
-| `validation.restrictions.graph_kinds.digraph` | `.err`, `.warning`, `.off` | `.off` | [Optional checks](#optional-checks) |
-| `validation.restrictions.graph_kinds.generic` | `.err`, `.warning`, `.off` | `.off` | [Optional checks](#optional-checks) |
-| `validation.restrictions.ports` | `.err`, `.warning`, `.off` | `.off` | [Optional checks](#optional-checks) |
-| `validation.restrictions.subgraphs` | `.err`, `.warning`, `.off` | `.off` | [Optional checks](#optional-checks) |
-| `validation.graph.treated_as` | `.undigraph`, `.digraph`, `.generic`, `.auto` | `.undigraph` | [Graph kinds](#graph-kinds-and-edge-operators) |
-| `validation.graph.operator_mismatch` | `.err`, `.warning`, `.off` | `.err` | [Graph kinds](#graph-kinds-and-edge-operators) |
-| `validation.graph.operator_reading` | `.as_written`, `.conform_to_kind` | `.as_written` | [Graph kinds](#graph-kinds-and-edge-operators) |
-| `validation.digraph.operator_mismatch` | `.err`, `.warning`, `.off` | `.err` | [Graph kinds](#graph-kinds-and-edge-operators) |
-| `validation.digraph.operator_reading` | `.as_written`, `.conform_to_kind` | `.as_written` | [Graph kinds](#graph-kinds-and-edge-operators) |
-| `limits.max_statements` | a number | no limit | [Limits](#limits-and-other-settings) |
-| `limits.max_attributes` | a number | no limit | [Limits](#limits-and-other-settings) |
-| `limits.max_nesting` | a number | no limit | [Limits](#limits-and-other-settings) |
-| `on_error` | `.collect`, `.fail_fast` | `.collect` | [Errors](ERRORS.md#keep-going-or-stop-at-the-first-error) |
-| `scanner` | `.scalar`, `.block` | `.scalar` | [Two scanners](EXECUTION.md#two-scanners) |
-| `retention.comments` | `true`, `false` | `false` | [Keeping comments](#keeping-comments) |
-| `retention.partial` | `true`, `false` | `false` | [Partial DOT results](EDITORS.md#keep-the-finished-part-of-a-dot-file) |
-| `retention.markup` | `true`, `false` | `false` | [Keeping label trees](EDITORS.md#keep-the-label-trees-from-a-dot-file) |
-| `limits.max_comments` | a number | no limit | [Keeping comments](#keeping-comments) |
-| `execution.metering` | `true`, `false` | `false` | [Parsing in small steps](EXECUTION.md) |
-| `execution.cancellation` | `true`, `false` | `false` | [Cancelling](EXECUTION.md#cancelling) |
-| `execution.cancellation_interval` (unreleased) | `1` to `maxInt(u32)` | `1` | [Cancellation interval](EXECUTION.md#cancellation-interval) |
-| `markup` | `.none`, `.passthrough`, `.process` | `.process` with a bound processor, otherwise `.passthrough` | [Checking HTML-like labels](LABELS.md#what-happens-by-default) |
-| `diagnostics.fixes` | `.all`, `.machine_applicable`, `.off` | `.all` | [Suggested fixes](ERRORS.md#suggested-fixes) |
-| `diagnostics.unsupported` | `.err`, `.warning`, `.silent` | `.err` | [Unsupported is not invalid](ERRORS.md#unsupported-is-not-invalid) |
-
-### String rules for attribute values
+## String rules for attribute values
 
 > **Unreleased.** Not in 0.5.0.
 
@@ -480,6 +450,61 @@ can't change them.
 `.process` needs a bound processor; `.none` and `.passthrough` don't. The
 markup profile takes the same fields. [Attribute processing](STRINGS.md#attribute-processing-in-dot-and-markup)
 explains how the rules are matched, what results you get and what it costs.
+
+## All DOT settings
+
+Every field of `dot.Policy`, with its default and where it is explained:
+
+| Setting | Values | Default | See |
+| --- | --- | --- | --- |
+| `syntax.empty_statement` | `.reject`, `.warn`, `.accept` | `.reject` | [Lenient syntax](#lenient-syntax) |
+| `syntax.long_operator` | `.reject`, `.warn`, `.accept` | `.reject` | [Lenient syntax](#lenient-syntax) |
+| `syntax.bare_dash.acceptance` | `.reject`, `.warn`, `.accept` | `.reject` | [Lenient syntax](#lenient-syntax) |
+| `syntax.bare_dash.interpretation` | `.from_keyword` | `.from_keyword` | [Lenient syntax](#lenient-syntax) |
+| `validation.ambiguous_numeral` | `.err`, `.warning`, `.off` | `.warning` | [Optional checks](#optional-checks) |
+| `validation.invalid_encoding` | `.err`, `.warning`, `.off` | `.off` | [Optional checks](#optional-checks) |
+| `validation.repeated_attribute` | `.err`, `.warning`, `.off` | `.off` | [Optional checks](#optional-checks) |
+| `validation.graphviz.unknown_attribute` (unreleased) | `.err`, `.warning`, `.off` | `.off` | [Graphviz catalog](#optional-graphviz-attribute-catalog) |
+| `validation.restrictions.graph_kinds.undigraph` | `.err`, `.warning`, `.off` | `.off` | [Optional checks](#optional-checks) |
+| `validation.restrictions.graph_kinds.digraph` | `.err`, `.warning`, `.off` | `.off` | [Optional checks](#optional-checks) |
+| `validation.restrictions.graph_kinds.generic` | `.err`, `.warning`, `.off` | `.off` | [Optional checks](#optional-checks) |
+| `validation.restrictions.ports` | `.err`, `.warning`, `.off` | `.off` | [Optional checks](#optional-checks) |
+| `validation.restrictions.subgraphs` | `.err`, `.warning`, `.off` | `.off` | [Optional checks](#optional-checks) |
+| `validation.graph.treated_as` | `.undigraph`, `.digraph`, `.generic`, `.auto` | `.undigraph` | [Graph kinds](#graph-kinds-and-edge-operators) |
+| `validation.graph.operator_mismatch` | `.err`, `.warning`, `.off` | `.err` | [Graph kinds](#graph-kinds-and-edge-operators) |
+| `validation.graph.operator_reading` | `.as_written`, `.conform_to_kind` | `.as_written` | [Graph kinds](#graph-kinds-and-edge-operators) |
+| `validation.digraph.operator_mismatch` | `.err`, `.warning`, `.off` | `.err` | [Graph kinds](#graph-kinds-and-edge-operators) |
+| `validation.digraph.operator_reading` | `.as_written`, `.conform_to_kind` | `.as_written` | [Graph kinds](#graph-kinds-and-edge-operators) |
+| `limits.max_statements` | a number | no limit | [Limits](#limits-and-other-settings) |
+| `limits.max_attributes` | a number | no limit | [Limits](#limits-and-other-settings) |
+| `limits.max_nesting` | a number | no limit | [Limits](#limits-and-other-settings) |
+| `limits.max_comments` | a number | no limit | [Keeping comments](#keeping-comments) |
+| `retention.comments` | `true`, `false` | `false` | [Keeping comments](#keeping-comments) |
+| `retention.partial` | `true`, `false` | `false` | [Partial DOT results](EDITORS.md#keep-the-finished-part-of-a-dot-file) |
+| `retention.markup` | `true`, `false` | `false` | [Keeping label trees](EDITORS.md#keep-the-label-trees-from-a-dot-file) |
+| `markup` | `.none`, `.passthrough`, `.process` | `.process` with a bound processor, otherwise `.passthrough` | [Checking HTML-like labels](LABELS.md#what-happens-by-default) |
+| `on_error` | `.collect`, `.fail_fast` | `.collect` | [Errors](ERRORS.md#keep-going-or-stop-at-the-first-error) |
+| `scanner` | `.scalar`, `.block` | `.scalar` | [Two scanners](EXECUTION.md#two-scanners) |
+| `execution.metering` | `true`, `false` | `false` | [Parsing in small steps](EXECUTION.md) |
+| `execution.cancellation` | `true`, `false` | `false` | [Cancelling](EXECUTION.md#cancelling) |
+| `execution.cancellation_interval` (unreleased) | `1` to `maxInt(u32)` | `1` | [Cancellation interval](EXECUTION.md#cancellation-interval) |
+| `diagnostics.fixes` | `.all`, `.machine_applicable`, `.off` | `.all` | [Suggested fixes](ERRORS.md#suggested-fixes) |
+| `diagnostics.unsupported` | `.err`, `.warning`, `.silent` | `.err` | [Unsupported is not invalid](ERRORS.md#unsupported-is-not-invalid) |
+
+Two more compile-time fields, `string` and `attributes`, choose
+[string rules](#string-rules-for-attribute-values) (unreleased). They aren't
+part of `dot.Policy`.
+
+### Settings that live elsewhere
+
+Some opt-in features are chosen outside the DOT policy:
+
+| Feature | Where you choose it |
+| --- | --- |
+| Markup and label-checker settings | `markup.Profile(.{ .policy = ... })`; see [markup settings](MARKUP.md#settings) |
+| Early names, token previews and delimiters during a parse (unreleased) | Declarations on your event consumer, such as `observations`; see [DOT events](EVENTS.md) |
+| What the semantic graph keeps, its limits and small steps (unreleased) | `dot.ir.Lowering(.{ ... })`; see [semantic graph](IR.md) |
+| Standalone string checks (unreleased) | `string_processor.Profile(.{ .policy = ... })`; see [standalone string checks](STRINGS.md) |
 
 ## Examples
 

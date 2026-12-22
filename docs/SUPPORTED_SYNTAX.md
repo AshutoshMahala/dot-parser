@@ -24,8 +24,8 @@ known place where it reads input differently from Graphviz is listed
 | Subgraph as edge end | `a -> { b c };` | Supported. Not expanded into separate edges. |
 | Port | `a:out`, `a:out:n` | Supported on nodes |
 | Optional semicolons | `a -> b b -> c` | Supported, as in Graphviz |
-| Comments | `//`, `/* */`, `#` | Supported, skipped |
-| HTML-like value | `label=<<b>hi</b>>` | Supported, kept as written. See [checking HTML-like labels](LABELS.md). |
+| Comments | `//`, `/* */`, `#` | Supported. Skipped unless you [keep them](READING_DOCUMENTS.md#comments). |
+| HTML-like value | `label=<<b>hi</b>>`, `label=<>` | Supported, kept as written, including an empty `<>`. See [checking HTML-like labels](LABELS.md). |
 | Leading byte order mark | UTF-8; UTF-16 and UTF-32 when turned on | Skipped, but left in your source buffer. See [source encodings](ENCODINGS.md). |
 | Empty statement | `a;;` | Rejected by default. [Lenient](POLICIES.md#lenient-syntax) accepts it. |
 | Long operator | `a --> b`, `a --- b` | Rejected by default. Lenient reads it as `->` / `--`. |
@@ -53,7 +53,8 @@ and subgraph names, nodes, both parts of a port, and attribute keys and values.
   `\n` stays two characters. An empty string `""` is allowed.
 - **Joined strings**: `"sen" + "sor"` is one name, `sensor`. HTML-like parts
   can be joined too.
-- **HTML-like values**: `<...>`, ending where the `<` and `>` balance.
+- **HTML-like values**: `<...>`, ending where the `<` and `>` balance. `<>`
+  is an empty one.
 
 **Keywords** (`graph`, `digraph`, `subgraph`, `node`, `edge`, `strict`, in any
 letter case) can't be used as names unless quoted: `"node"`. A word that
@@ -129,8 +130,9 @@ it, such as edge `key` and HTML-like names, see the
 
 - Input can be up to 4 GiB. Positions are stored as 32-bit numbers, and a
   larger input is refused before parsing starts.
-- You can set lower limits on statements, attributes and nesting in the
-  [settings](POLICIES.md#limits-and-other-settings).
+- You can set lower limits on statements, attributes, nesting and kept
+  comments in the [settings](POLICIES.md#limits-and-other-settings). They are
+  off by default.
 
 ## How this page stays accurate
 

@@ -28,9 +28,9 @@ defer result.deinit(allocator);
 
 | `source_encodings` | Reads |
 | --- | --- |
-| Left out | UTF-8 or plain bytes, as before |
+| Left out | UTF-8 or plain bytes (the default) |
 | `&.{}` or `&.{.ascii}` | ASCII. Other bytes are still read; [the encoding check](#checking-that-the-text-is-valid) reports them. |
-| `&.{.utf8}` | UTF-8 or plain bytes, as before |
+| `&.{.utf8}` | The same as leaving it out |
 | `&.{ .utf8, .utf16, .utf32 }` | All three; UTF-16 and UTF-32 in either byte order |
 | `&.{.utf32}` | UTF-32 only; UTF-8 isn't tried |
 
@@ -66,7 +66,11 @@ The choices are `.ascii`, `.utf8`, `.utf16le`, `.utf16be`, `.utf32le` and
   encoding is then just content. With `.utf16le`, for example, the bytes
   `ff fe 00 00` are a UTF-16 byte order mark followed by a NUL character, not a
   UTF-32 mark. The usual rules about NUL still apply.
-- A skipped byte order mark stays in your source buffer, at its position.
+- A UTF-8 byte order mark at the very start is skipped by every profile that
+  reads UTF-8, including UTF-8-only ones. Anywhere else, `U+FEFF` is ordinary
+  text.
+- A skipped byte order mark stays in your source buffer, at its position, and
+  positions still count its bytes.
 - **No guessing.** Without a mark or `.encoding`, the library doesn't assume
   your machine's byte order, doesn't look for patterns of zero bytes, and never
   retries with another reader. `.encoding` can't turn on a reader that wasn't
@@ -92,14 +96,14 @@ nothing:
 | `error.SourceTooLarge` | The file is 4 GiB or larger |
 
 These come before any diagnostic or document, so they never leave a partial
-document. If cancellation is on and already requested, nothing is read and you
-get the ordinary cancelled result (`outcome == .cancelled`, or
-`completion == .cancelled` from markup validation), the same for every
-encoding. `encoding.InputError` contains only the four admission errors above;
-it no longer includes `Cancelled` (unreleased). In 0.5.0, UTF-16, UTF-32 and
-ASCII input returned `error.Cancelled` instead. Whether the text itself is
-valid is a separate check, described
-[below](#checking-that-the-text-is-valid). No setting turns these checks off.
+document. No setting turns these checks off. Whether the text itself is valid
+is a separate check, described [below](#checking-that-the-text-is-valid).
+
+If cancellation is on and was already requested, nothing is read and you get
+the ordinary cancelled result (`outcome == .cancelled`, or
+`completion == .cancelled` from markup validation), for every encoding.
+`encoding.InputError` holds only the four errors above (unreleased: in 0.5.0,
+UTF-16, UTF-32 and ASCII input returned `error.Cancelled` instead).
 
 ### Check the encoding yourself
 
@@ -138,10 +142,9 @@ would return.
 
 It reads at most the first four bytes and allocates nothing. It doesn't check
 the text, and it doesn't add readers to a UTF-8-only program. A UTF-8-only
-profile never runs these checks while parsing; profiles with other readers run
-them and report problems as Zig errors, not diagnostics. [check_file.zig](../examples/check_file.zig) uses it, so a file
-with an unsupported byte order mark gets an encoding message instead of syntax
-errors.
+profile never runs these checks while parsing, so call `inspectSource` first if
+you want a clear message for a UTF-16 or UTF-32 file instead of syntax errors.
+[check_file.zig](../examples/check_file.zig) does this.
 
 ## Checking that the text is valid
 
@@ -216,7 +219,7 @@ const Parser = dot.Profile(.{
   label is content.
 
 [Your own label checker](CUSTOM_PROCESSORS.md#supporting-other-source-encodings)
-needs two extra functions to take part.
+needs an extra declaration or two to take part.
 
 ## Reading results and showing errors
 
@@ -227,8 +230,8 @@ needs two extra functions to take part.
   encoded bytes.
 - `document.commentBody(comment)` removes DOT comment markers correctly in any
   encoding. `comment.body(source)` is only for UTF-8 or plain bytes.
-- `document.decodeIdentifier` and `writeIdentifier` turn UTF-16 and UTF-32
-  names into UTF-8, in your buffer or writer. UTF-8 decoding works as before.
+- `document.decodeIdentifier` and `writeIdentifier` turn names in any
+  encoding into UTF-8, in your buffer or writer.
 
 Pass the encoding when you look up a position or print a diagnostic:
 
@@ -261,9 +264,8 @@ try dot.console.render(finding, .{
 - The encoding check is one more pass over the text, only when turned on.
   DOT skips label bodies during that pass without allocating anything.
 - UTF-16 and UTF-32 files are usually bigger than the same text in UTF-8.
-- Document buffers, positions and scratch records don't change. The encoding is
-  recorded once per document, in space that was already there: the DOT
-  document stays 256 bytes and the markup document 56 bytes on aarch64.
+- Document buffers, positions and scratch records are the same as for UTF-8.
+  The encoding is recorded once per document, in one byte.
 - Supported so far: one-call parsing with an allocator or fixed buffers,
   measuring, validation, markup workspaces, and both ways of checking labels.
   Event-only parsing ([EVENTS.md](EVENTS.md)), the graph layer

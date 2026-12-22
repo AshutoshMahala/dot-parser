@@ -39,149 +39,11 @@ See [turning checking on or off](LABELS.md#turning-checking-on-or-off).
 Your processor's own settings don't need a `mode` field; that is just how the
 built-in markup parser describes what it checks.
 
-## What your processor must declare
-
-The compiler checks that your processor type declares all of these:
-
-| Declaration | Requirement |
-| --- | --- |
-| `Policies` | Its settings binding. See [giving your processor settings](#giving-your-processor-settings). |
-| `Options` | Per-call options. The caller passes them as `.markup`. Every field needs a default value. |
-| `prepare(options)` | Returns `Prepared`, or an error union with `Policies.Error`. Must not scan, allocate or call back. DOT calls it on every `parseAndValidate`, even when checking is off, so bad settings are always reported. |
-| `Prepared.initWorkspace(allocator, resources)` | Returns a `Workspace`. Must not scan, allocate or call back; buffers grow later. DOT calls it only when `markup` is `.process` and label trees aren't kept (`retention.markup` off). |
-| `Workspace.parseAndValidate(fragment, sink)` | Checks one value. Returns `InputError!Result`. |
-| `Workspace.deinit()` | Frees the workspace's buffers. DOT calls it exactly once for each workspace it created, on every exit, including failures. |
-| `Diagnostic` | Your diagnostic type. It must have a `span` field or a `span()` method. |
-| `DiagnosticSink` | `dot.reporting.Sink(Diagnostic)` |
-| `ParseResources` | Passed to `initWorkspace`. The caller supplies them as `.markup_resources`. Every field needs a default value. |
-| `InputError` | Errors for bad fragment input, such as `markup.Fragment.Error`. DOT returns it from `parseAndValidate` if your processor returns it. |
-| `console.Adapter` | Optional. Needed only if the caller uses `Parser.console` to print diagnostics. |
-
-`Result` needs these members, with the same meaning as
-[markup results](MARKUP.md#checking-many-fragments):
-
-| Member | Meaning |
-| --- | --- |
-| `has_errors` | A `bool` field: errors were found in this value |
-| `documentValid()` | The value was fully checked and has no errors |
-| `stopped()` | A stop that isn't about the input: cancel, a memory or buffer failure, or the sink stopping or failing |
-| `subtreeComplete()` | Optional. Whether the whole value was parsed into a tree, valid or not. DOT uses it for `result.subtreeComplete()`, `result.state()` and `result.markup.representation`. Without it, DOT counts a value as complete only when `documentValid()` is true. |
-
-## Rules it must follow
-
-1. **Report in original positions.** DOT passes each value as a
-   [fragment](MARKUP.md#parsing-part-of-a-larger-file) with its offset in the
-   DOT file. Turn every span you report (main, related, and fix spans) into an
-   original position with `fragment.rebase(span)`, exactly once.
-2. **Respect the sink.** After the sink returns `.stop` or an error, report
-   nothing more and return. `stopped()` must then be true.
-3. **Follow your own `on_error` setting.** DOT decides whether to check the
-   next value only after you return.
-4. **Never turn unsupported input into success.** Reporting it quietly is fine;
-   treating it as checked is not.
-5. **Keep results alive as long as promised.** A workspace result only needs
-   to stay valid until the next call or the workspace's `deinit()`. An
-   [owned result](#optional-owned-results) must stay valid until its own
-   `deinit()`.
-
-### Optional owned results
-
-> **Available since 0.5.0.** Only needed for DOT's `retention.markup`, which
-> [keeps label trees](EDITORS.md#keep-the-label-trees-from-a-dot-file) and
-> checks chosen labels later. Processors without it work as before.
-
-To let DOT keep each label's result, also declare:
-
-| Declaration | Requirement |
-| --- | --- |
-| `CheckResult` | A result that owns its buffers. Same members as `Result`, including the optional `subtreeComplete()`, plus `deinit()` with no arguments. It may point into the unchanged source. |
-| `Prepared.parseAndValidate(allocator, fragment, sink, resources)` | Checks one value and returns `InputError!CheckResult`. Don't return views into a workspace from here. |
-
-- DOT takes ownership of each `CheckResult` and calls its `deinit()` exactly
-  once.
-- While `retention.markup` is on, DOT uses this call for every value and
-  creates no workspace.
-- The rules above still apply: report in original positions, and respect the
-  sink.
-- When checking chosen labels later, DOT calls `prepare` again with that call's
-  options before it starts. It never swaps the processor bound at compile time.
-- Without these declarations, `retention.markup = true` in the compiled
-  settings is a compile error, and in per-call settings the call returns
-  `error.MarkupRetentionUnsupported`.
-
-### Optional port provider
-
-A processor with [owned results](#optional-owned-results) can expose a
-`pub const PortProvider` type for [IR port lookup](IR.md#resolve-label-ports).
-The IR supplies the effective port name and selects the label operands.
-The provider describes declarations in a single retained operand.
-Use `dot.processor` for `Fragment`, `PortComparison`, `PortStep` and
-`PortAvailability`.
-
-| Provider member | Contract |
-| --- | --- |
-| `comparison` | Compile-time `.case_sensitive` or `.ascii_case_insensitive` over decoded scalars |
-| `accepts_concatenation` | If true, the IR visits each markup operand in source order. Otherwise it only visits a standalone markup label. |
-| `Context` | Use `void` for fixed rules. Otherwise supply `capture(*const Prepared) Context` for an immutable copy of the actual batch settings. |
-| `init(*const CheckResult, Fragment, Context) Cursor` | Open a cursor on the retained result and its input. |
-| `Cursor.step(*Cursor) PortStep` | Return `.pending` after one bounded advance, `.{ .declaration = .{ .id = id, .name = span } }` or `.{ .end = status }`. |
-| `Declaration` and `declaration(*const CheckResult, u32) ?Declaration` | Return a borrowed view for an emitted ID. A null view for that ID is an error. |
-| `Reader(comptime actual: dot.encoding.Actual) type` | Choose a logical reader whose `step()` returns `dot.logical.Step`. |
-| `reader(comptime actual: dot.encoding.Actual, Fragment, Context) Fragment.Error!Reader(actual)` | Open it on the inner name fragment. The IR may replay the same name to confirm a hash match. |
-
-Emit each declaration once with a stable ID local to this result. Name spans
-are disjoint, in source order, aligned to code units and relative to the
-operand's inner bytes. Exclude quotes. Invalid spans, failed reader admission
-or unknown IDs return `error.InvalidPortProvider`. A decoding failure while
-reading a name leaves the answer uncertain.
-
-Finish with `.available` only when the entire search is trustworthy.
-Use `.rejected` for a proven invalid label, `.incomplete` for missing evidence
-and `.unsupported` for a mode you can't interpret. Earlier matches remain
-provisional until the final status is known.
-
-Use movable inline state without allocations or I/O. Keep initialization
-and declaration lookup constant time. Each cursor and
-reader step must make bounded progress so the caller can pause or cancel.
-Never borrow a temporary prepared object in `Context`. The built-in
-[Graphviz provider](../src/markup/ports.zig) and the small `Slots` processor in
-[the tests](../tests/ir_label_ports.zig) show both comparison modes.
-
-### Supporting other source encodings
-
-> **Available since 0.5.0.** Only needed if the DOT profile reads
-> [UTF-16 or UTF-32](ENCODINGS.md).
-
-A processor that only declares the items above works with UTF-8 DOT files. To
-check labels in other encodings, it also declares two functions that return
-types:
-
-| Declaration | Requirement |
-| --- | --- |
-| `withSourceEncodings(capabilities)` | Optional. Returns a version of your processor for the readers the DOT profile compiled in. |
-| `forSourceEncoding(actual)` | Returns the processor that reads labels in one encoding. DOT also asks for the `.utf8` one. |
-| `declared_source_encodings` | Optional. A `?[]const dot.SourceEncoding`, like the `source_encodings` option. DOT adds these readers to its own, as it does for `markup.Profile(.{ .source_encodings = ... })`. |
-
-- DOT picks the encoding once for the file and uses the matching processor for
-  every label. Nothing is swapped at run time.
-- The processor for each encoding must use the same `Diagnostic`,
-  `DiagnosticSink` and `CheckResult` types, so the DOT result has one fixed
-  type.
-- The returned processors don't need these two functions themselves.
-- These functions only serve labels inside a DOT file. DOT has already chosen
-  the reader and checked that the file is made of whole code units. DOT's own
-  encoding check skips labels, so checking that a label's text is valid is up
-  to your processor, with its own setting and diagnostics. Treat a byte order
-  mark at the start of a label as content. For parsing markup on its own, use
-  `markup.Profile(.{ .source_encodings = ... })`.
-
-Without `forSourceEncoding`, a DOT profile that reads anything other than UTF-8
-fails to compile.
-
 ## A starting point
 
-The simplest way to meet all of this is to wrap the built-in markup parser and
-add your own checks around it:
+The simplest processor wraps the built-in markup parser and adds your own
+checks around it. This meets every requirement listed
+[below](#what-your-processor-must-declare):
 
 ```zig
 const MyLabels = struct {
@@ -222,8 +84,174 @@ const MyLabels = struct {
 that also uses `ParseResources` to count the labels it checks.
 
 A processor that doesn't wrap the markup parser needs its own diagnostic type,
-its own result type with the members above, and, if you want console
+its own result type with the members listed below, and, if you want console
 output, its own `console.Adapter`.
+
+## What your processor must declare
+
+The compiler checks that your processor type declares all of these:
+
+| Declaration | Requirement |
+| --- | --- |
+| `Policies` | Its settings binding. See [giving your processor settings](#giving-your-processor-settings). |
+| `Options` | Per-call options. The caller passes them as `.markup`. Every field needs a default value. |
+| `prepare(options)` | Returns `Prepared`, or an error union with `Policies.Error`. Must not scan, allocate or call back. DOT calls it on every `parseAndValidate`, even when checking is off, so bad settings are always reported. |
+| `Prepared.initWorkspace(allocator, resources)` | Returns a `Workspace`. Must not scan, allocate or call back; buffers grow later. DOT calls it only when `markup` is `.process` and label trees aren't kept (`retention.markup` off). |
+| `Workspace.parseAndValidate(fragment, sink)` | Checks one value. Returns `InputError!Result`. |
+| `Workspace.deinit()` | Frees the workspace's buffers. DOT calls it exactly once for each workspace it created, on every exit, including failures. |
+| `Diagnostic` | Your diagnostic type. It must have a `span` field or a `span()` method. |
+| `DiagnosticSink` | `dot.reporting.Sink(Diagnostic)` |
+| `ParseResources` | Passed to `initWorkspace`. The caller supplies them as `.markup_resources`. Every field needs a default value. |
+| `InputError` | Errors for bad fragment input, such as `markup.Fragment.Error`. DOT returns it from `parseAndValidate` if your processor returns it. |
+
+`Result` needs these members, with the same meaning as
+[markup results](MARKUP.md#checking-many-fragments):
+
+| Member | Meaning |
+| --- | --- |
+| `has_errors` | A `bool` field: errors were found in this value |
+| `documentValid()` | The value was fully checked and has no errors |
+| `stopped()` | A stop that isn't about the input: cancel, a memory or buffer failure, or the sink stopping or failing |
+| `subtreeComplete()` | Optional. Whether the whole value was parsed into a tree, valid or not. DOT uses it for `result.subtreeComplete()`, `result.state()` and `result.markup.representation`. Without it, DOT counts a value as complete only when `documentValid()` is true. |
+
+## Rules it must follow
+
+1. **Report in original positions.** DOT passes each value as a
+   [fragment](MARKUP.md#parsing-part-of-a-larger-file) with its offset in the
+   DOT file. Turn every span you report (main, related, and fix spans) into an
+   original position with `fragment.rebase(span)`, exactly once.
+2. **Respect the sink.** After the sink returns `.stop` or an error, report
+   nothing more and return. `stopped()` must then be true.
+3. **Follow your own `on_error` setting.** DOT decides whether to check the
+   next value only after you return.
+4. **Never turn unsupported input into success.** Reporting it quietly is fine;
+   treating it as checked is not.
+5. **Keep results alive as long as promised.** A workspace result only needs
+   to stay valid until the next call or the workspace's `deinit()`. An
+   [owned result](#optional-owned-results) must stay valid until its own
+   `deinit()`.
+
+## Optional declarations
+
+A processor with only the declarations above can check labels in UTF-8 DOT
+files. Add more to unlock more:
+
+| Add | So that |
+| --- | --- |
+| [`CheckResult` and `Prepared.parseAndValidate`](#optional-owned-results) | DOT can keep each label's tree (`retention.markup`) and check chosen labels later |
+| [`PortProvider`](#optional-port-provider) (unreleased) | the graph layer can find port declarations in your labels |
+| [`forSourceEncoding`](#supporting-other-source-encodings) | DOT files in other encodings can bind your processor |
+| `console.Adapter` | `Parser.console` can print your diagnostics. The wrapper above reuses `markup.console`. |
+
+### Optional owned results
+
+> **Available since 0.5.0.** Only needed for DOT's `retention.markup`, which
+> [keeps label trees](EDITORS.md#keep-the-label-trees-from-a-dot-file) and
+> checks chosen labels later.
+
+To let DOT keep each label's result, also declare:
+
+| Declaration | Requirement |
+| --- | --- |
+| `CheckResult` | A result that owns its buffers. Same members as `Result`, including the optional `subtreeComplete()`, plus `deinit()` with no arguments. It may point into the unchanged source. |
+| `Prepared.parseAndValidate(allocator, fragment, sink, resources)` | Checks one value and returns `InputError!CheckResult`. Don't return views into a workspace from here. |
+
+- DOT takes ownership of each `CheckResult` and calls its `deinit()` exactly
+  once.
+- While `retention.markup` is on, DOT uses this call for every value and
+  creates no workspace.
+- The rules above still apply: report in original positions, and respect the
+  sink.
+- When checking chosen labels later, DOT calls `prepare` again with that call's
+  options before it starts. It never swaps the processor bound at compile time.
+- Without these declarations, `retention.markup = true` in the compiled
+  settings is a compile error, and in per-call settings the call returns
+  `error.MarkupRetentionUnsupported`.
+
+### Optional port provider
+
+> **Unreleased.** Not in 0.5.0.
+
+A port provider lets the [graph layer](IR_VALUES.md) follow an edge port such
+as `a:p` into labels your processor checked. The built-in markup parser has
+one when you set `.ports = true`; see
+[label port eligibility](MARKUP.md#label-port-eligibility).
+
+Only a processor with [owned results](#optional-owned-results) can have one.
+Declare `pub const PortProvider` in your processor. The graph layer picks the
+label and works out the port name; your provider lists the port declarations
+in one retained label part. `Fragment`, `PortComparison`, `PortStep` and
+`PortAvailability` are in `dot.processor`.
+
+| Provider member | Contract |
+| --- | --- |
+| `comparison` | `.case_sensitive` or `.ascii_case_insensitive`: how decoded names are compared. A compile-time constant. |
+| `accepts_concatenation` | If true, the graph layer visits each markup part of a joined value (`<...> + <...>`) in source order. Otherwise it only looks at a label that is a single markup part. |
+| `Context` | Settings the provider needs at lookup time. Use `void` for fixed rules. Otherwise also declare `capture(*const Prepared) Context`, which copies the settings of the run that checked the label. Don't keep a pointer into `Prepared`. |
+| `init(*const CheckResult, Fragment, Context) Cursor` | Opens a cursor on a retained result and the label part it checked. |
+| `Cursor.step(*Cursor) PortStep` | Returns `.pending` after a small, bounded piece of work, `.{ .declaration = .{ .id = id, .name = span } }` for each declaration, and finally `.{ .end = status }`. |
+| `Declaration` and `declaration(*const CheckResult, u32) ?Declaration` | Returns a borrowed view of a declaration the cursor reported. Returning `null` for a reported ID is an error. |
+| `Reader(comptime actual: dot.encoding.Actual) type` | A logical reader type whose `step()` returns `dot.logical.Step`. |
+| `reader(comptime actual: dot.encoding.Actual, Fragment, Context) Fragment.Error!Reader(actual)` | Opens a reader on one port name. The graph layer may open the same name more than once. |
+
+Declarations:
+
+- Report each declaration once, with an ID that is unique within that result.
+- A name span is relative to the label part's inner bytes (without `<` and
+  `>`) and leaves out the quotes. Spans come in source order, don't overlap,
+  and cover whole code units.
+- A bad span, an unknown ID or a reader that fails to open makes the lookup
+  return `error.InvalidPortProvider`. A name that can't be decoded makes the
+  answer unknown.
+
+End status:
+
+| `.end` | Use it when |
+| --- | --- |
+| `.available` | The whole search can be trusted |
+| `.rejected` | The label is proven invalid |
+| `.incomplete` | Some evidence is missing |
+| `.unsupported` | Your processor can't interpret this label, for example in a mode without ports |
+
+Matches reported before the end stay provisional until the status is known.
+
+Keep cursors and readers small and movable, with no allocation or I/O. `init`
+and `declaration` must take constant time, and each `step()` a small, bounded
+amount of work, so the caller can pause or cancel. The built-in
+[Graphviz provider](../src/markup/ports.zig) is case-insensitive; the small
+`Slots` processor in [the tests](../tests/ir_label_ports.zig) is
+case-sensitive and visits joined values.
+
+### Supporting other source encodings
+
+> **Available since 0.5.0.** Only needed if the DOT profile reads
+> [source encodings](ENCODINGS.md) other than UTF-8 alone.
+
+A processor that only declares the items above works with UTF-8 DOT files. To
+check labels in other encodings, it also declares:
+
+| Declaration | Requirement |
+| --- | --- |
+| `withSourceEncodings(capabilities)` | Optional. Returns a version of your processor for the readers the DOT profile compiled in. |
+| `forSourceEncoding(actual)` | Returns the processor that reads labels in one encoding. DOT also asks for the `.utf8` one. |
+| `declared_source_encodings` | Optional. A `?[]const dot.SourceEncoding`, like the `source_encodings` option. DOT adds these readers to its own, as it does for `markup.Profile(.{ .source_encodings = ... })`. |
+
+- DOT picks the encoding once for the file and uses the matching processor for
+  every label. Nothing is swapped at run time.
+- The processor for each encoding must use the same `Diagnostic`,
+  `DiagnosticSink` and `CheckResult` types, so the DOT result has one fixed
+  type.
+- The returned processors don't need `withSourceEncodings` or
+  `forSourceEncoding` themselves.
+- These functions only serve labels inside a DOT file. DOT has already chosen
+  the reader and checked that the file is made of whole code units. DOT's own
+  encoding check skips labels, so checking that a label's text is valid is up
+  to your processor, with its own setting and diagnostics. Treat a byte order
+  mark at the start of a label as content. For parsing markup on its own, use
+  `markup.Profile(.{ .source_encodings = ... })`.
+
+Without `forSourceEncoding`, a DOT profile that reads anything other than UTF-8
+fails to compile.
 
 ## Giving your processor settings
 
