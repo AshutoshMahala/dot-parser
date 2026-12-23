@@ -139,7 +139,7 @@ files. Add more to unlock more:
 | Add | So that |
 | --- | --- |
 | [`CheckResult` and `Prepared.parseAndValidate`](#optional-owned-results) | DOT can keep each label's tree (`retention.markup`) and check chosen labels later |
-| [`PortProvider`](#optional-port-provider) (unreleased) | the graph layer can find port declarations in your labels |
+| [`PortProvider`](#optional-port-provider) | the graph layer can find port declarations in your labels |
 | [`forSourceEncoding`](#supporting-other-source-encodings) | DOT files in other encodings can bind your processor |
 | `console.Adapter` | `Parser.console` can print your diagnostics. The wrapper above reuses `markup.console`. |
 
@@ -170,7 +170,7 @@ To let DOT keep each label's result, also declare:
 
 ### Optional port provider
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 A port provider lets the [graph layer](IR_VALUES.md) follow an edge port such
 as `a:p` into labels your processor checked. The built-in markup parser has
@@ -321,7 +321,7 @@ a value nested inside another.
 
 ## String checks
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 DOT and markup profiles also take `.processors.string`, for
 [string checks](STRINGS.md#attribute-processing-in-dot-and-markup) on
@@ -347,7 +347,7 @@ that profile a [custom validator](STRINGS.md#custom-validators).
 - [attached_markup.zig](../examples/attached_markup.zig): owned results kept in
   the DOT result and checked later
 - [string_processor.zig](../examples/string_processor.zig): a string checker
-  bound to DOT and markup (unreleased)
+  bound to DOT and markup
 
 Run them with `zig build examples`. Each program is also installed in
 `zig-out/bin/`.

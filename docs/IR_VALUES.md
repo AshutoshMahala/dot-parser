@@ -1,6 +1,6 @@
 # Reading graph attribute values
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 The [semantic graph](IR.md) gives each node, edge and graph its effective
 attributes. This page is about the next step: getting a value in the form you

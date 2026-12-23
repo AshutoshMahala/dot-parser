@@ -5,20 +5,19 @@ file, reports problems, and reads the result.
 
 ## 1. Add the package
 
-The development version requires Zig 0.17.0.
+You need Zig 0.17.0.
 
 ```sh
-zig fetch --save git+https://github.com/AshutoshMahala/dot-parser#main
+zig fetch --save git+https://github.com/AshutoshMahala/dot-parser#v0.6.0
 ```
 
-This selects the development branch, which these docs follow. For the latest
-tagged release, use `#v0.5.0` with Zig 0.16.0 instead. Anything these docs
-mark as unreleased, including the move to Zig 0.17.0, isn't in that release.
+This installs the latest release, 0.6.0. The docs follow the `main` branch:
+anything marked **Unreleased** isn't in 0.6.0 yet. To use those features, use
+`#main` instead of `#v0.6.0`. If you're still on Zig 0.16.0, use `#v0.5.0`.
 
 The public API is [stable](DESIGN.md#api-stability) starting with 0.6.0. If
-you're upgrading from 0.5.0, check the
-[breaking changes](../CHANGELOG.md#unreleased) first. Once 0.6.0 is released,
-use `#v0.6.0` to pin that API.
+you're upgrading from 0.5.0, check the breaking changes in the
+[changelog](../CHANGELOG.md) first.
 
 In your `build.zig`, import the `dot_parser` module into your program:
 
@@ -33,7 +32,7 @@ for these jobs:
 - `markup_parser`, for HTML-like markup: to check labels like
   `label=<<b>Hi</b>>` ([Checking HTML-like labels](LABELS.md)), or to parse
   markup on its own ([Parsing markup on its own](MARKUP.md)).
-- `string_processor` (unreleased), to check string values against exact
+- `string_processor`, to check string values against exact
   matches, allowed lists or your own rules
   ([Standalone string checks](STRINGS.md)).
 
@@ -100,8 +99,8 @@ For `digraph { a -- b }` this prints:
 └─ E1 ─ [dot_parser:E.Validation.Operator.002]
 ```
 
-To print the whole bag to stderr in one call, use `dot.console.printDiagnostics`
-(unreleased); see [printing diagnostics](ERRORS.md#printing-diagnostics). You
+To print the whole bag to stderr in one call, use `dot.console.printDiagnostics`;
+see [printing diagnostics](ERRORS.md#printing-diagnostics). You
 can also read each diagnostic's fields yourself (its code, location and
 suggested fix) to build your own output. See
 [Errors and diagnostics](ERRORS.md).
@@ -163,7 +162,7 @@ Or write it straight to a writer, with no buffer:
 
 ## 6. Or get the graph instead of the statements
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 The document is a record of what the file says. If you want the graph it
 describes, with one node per name and edges to subgraphs expanded, ask the
@@ -195,14 +194,14 @@ for it.
 | You want to… | Read |
 | --- | --- |
 | read attributes, ports and subgraphs as written | [Reading a parsed graph](READING_DOCUMENTS.md) |
-| get unique nodes, each node's final attributes, and individual edges | [Semantic graph](IR.md) (unreleased) |
+| get unique nodes, each node's final attributes, and individual edges | [Semantic graph](IR.md) |
 | understand each result, or apply suggested fixes | [Errors and diagnostics](ERRORS.md) |
 | accept common mistakes, add checks, or set limits for untrusted input | [Settings](POLICIES.md) |
 | use an arena or fixed buffers, or parse with no allocator | [Memory](MEMORY.md) |
 | check HTML-like labels | [Checking HTML-like labels](LABELS.md) |
 | keep the finished part of a file that is still being typed | [Using it in an editor](EDITORS.md) |
 | parse a little at a time, or cancel | [Parsing in small steps](EXECUTION.md) |
-| build your own output straight from the parse | [DOT events](EVENTS.md) (unreleased) |
+| build your own output straight from the parse | [DOT events](EVENTS.md) |
 
 Every guide is listed in the [documentation index](README.md), and every
 runnable example in the [README examples table](../README.md#examples).
@@ -216,7 +215,7 @@ runnable example in the [README examples table](../README.md#examples).
 - [diagnostics_demo.zig](../examples/diagnostics_demo.zig): print problems with
   the console renderer, with color when the terminal supports it
 - [identifiers.zig](../examples/identifiers.zig): spelling versus decoded value
-- [build_graph.zig](../examples/build_graph.zig) (unreleased): parse into a
+- [build_graph.zig](../examples/build_graph.zig): parse into a
   [semantic graph](IR.md), list its unique nodes and its edges, and print
   problems with `printDiagnostics`
 

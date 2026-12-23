@@ -98,7 +98,7 @@ folding is independent of source encoding and must compile out when unused.
 Custom string checks can use generic or typed custom diagnostics without
 depending on markup types; see [comparison rules](../STRINGS.md#comparison)
 and [custom diagnostics](../STRINGS.md#shared-comparisons-and-diagnostics).
-These proposed string settings do not change markup's existing tag/attribute
+These string settings do not change markup's existing tag/attribute
 name-comparison rules or make custom validators inherit case folding implicitly.
 
 SIMD batching across scopes remains an optional investigation. Define grouping,
@@ -116,7 +116,7 @@ opt-in composed child retention now owns separate buffers, while the default
 workspace path still discards child trees. No guessed delimiter or repaired tree.
 Current APIs: [markup prefixes](../MARKUP.md#partial-results-for-editors),
 [partial DOT documents](../EDITORS.md#keep-the-finished-part-of-a-dot-file) and
-[composed retention](../LABELS.md#keeping-label-trees-for-editors).
+[composed retention](../LABELS.md#keeping-label-trees).
 
 New dialect grammar will need its own safe synchronization boundaries, especially
 around void elements and unquoted/empty attributes. Preserve the distinction

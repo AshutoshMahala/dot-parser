@@ -13,8 +13,8 @@ files. To parse HTML-like markup without DOT, see
 [Parsing markup on its own](MARKUP.md).
 
 To check ordinary string values, in DOT or in markup attributes, see
-[string checks](STRINGS.md#attribute-processing-in-dot-and-markup)
-(unreleased). They are off unless you turn them on, and can share the same
+[string checks](STRINGS.md#attribute-processing-in-dot-and-markup).
+They are off unless you turn them on, and can share the same
 diagnostic bag as label checking.
 
 > **Available since 0.4.0.** Label checking and the `markup_parser` module
@@ -44,9 +44,9 @@ checker's own settings decide **how**, through its [mode](MARKUP.md#two-modes):
 - Since 0.5.0 it defaults to `.graphviz`, which also checks
   [Graphviz's tags and attributes](MARKUP.md#graphviz-vocabulary) and matches
   tag names ignoring ASCII case.
-- Graphviz mode also checks where content may go (a `TD` only inside a `TR`,
-  for example), attribute values and named references (unreleased). It doesn't
-  check colors, fonts, image files or layout.
+- Since 0.6.0, Graphviz mode also checks where content may go (a `TD` only
+  inside a `TR`, for example), attribute values and named references. It
+  doesn't check colors, fonts, image files or layout.
 
 Neither mode is a browser HTML parser. Checking every label while parsing
 covers **every** `<...>` value, not only labels. To check only labels, pick
@@ -187,7 +187,7 @@ instead of throwing it away:
   [check them later](EDITORS.md#check-chosen-labels-later-in-the-same-result)
   as part of the same result. See
   [Using it in an editor](EDITORS.md#keep-the-label-trees-from-a-dot-file).
-- **The graph layer** (unreleased) can hand you the kept tree for an
+- **The graph layer** can hand you the kept tree for an
   attribute value, such as a node's effective `label`. With
   `markup.Profile(.{ .ports = true })` it can also follow an edge port such as
   `a:p` to the table cell that declares it. See
@@ -267,9 +267,9 @@ See the [roadmap](ROADMAP.md).
 - [attached_markup.zig](../examples/attached_markup.zig): queue chosen labels,
   check them later and keep their trees in the same result
 - [graph_markup.zig](../examples/graph_markup.zig): read the kept label trees
-  through the graph layer (unreleased)
+  through the graph layer
 - [graph_label_ports.zig](../examples/graph_label_ports.zig): follow an edge
-  port to the table cell that declares it (unreleased)
+  port to the table cell that declares it
 - [custom_processor.zig](../examples/custom_processor.zig): bind your own label
   checker
 

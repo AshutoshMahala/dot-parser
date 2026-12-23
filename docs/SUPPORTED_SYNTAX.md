@@ -29,7 +29,7 @@ known place where it reads input differently from Graphviz is listed
 | Leading byte order mark | UTF-8; UTF-16 and UTF-32 when turned on | Skipped, but left in your source buffer. See [source encodings](ENCODINGS.md). |
 | Empty statement | `a;;` | Rejected by default. [Lenient](POLICIES.md#lenient-syntax) accepts it. |
 | Long operator | `a --> b`, `a --- b` | Rejected by default. Lenient reads it as `->` / `--`. |
-| `--` before a negative number | `a---1`, `a---.5` | (unreleased) Supported, as in Graphviz: the edge `a -- -1`. Not a long operator. |
+| `--` before a negative number | `a---1`, `a---.5` | Supported, as in Graphviz: the edge `a -- -1`. Not a long operator. |
 | Lone dash | `a - b` | Rejected by default. Lenient reads it as `--` after `graph` and `->` after `digraph`. |
 
 ## Names

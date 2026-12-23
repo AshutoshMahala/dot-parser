@@ -13,9 +13,9 @@ default. Their small fixed costs are listed under [memory](#memory).
 | You want to… | Section |
 | --- | --- |
 | keep the finished part of a DOT file after an error | [Keep the finished part of a DOT file](#keep-the-finished-part-of-a-dot-file) |
-| show names before their statement is finished | [Show names while the user types](#show-names-while-the-user-types) (unreleased) |
-| get nodes, edges and attribute values from an unfinished file | [Partial semantic graph](#partial-semantic-graph) (unreleased) |
-| turn byte positions into editor lines and columns | [Editor position conversion](#editor-position-conversion) (unreleased) |
+| show names before their statement is finished | [Show names while the user types](#show-names-while-the-user-types) |
+| get nodes, edges and attribute values from an unfinished file | [Partial semantic graph](#partial-semantic-graph) |
+| turn byte positions into editor lines and columns | [Editor position conversion](#editor-position-conversion) |
 | keep the finished part of markup | [Keep the finished part of markup](#keep-the-finished-part-of-markup) |
 | keep the trees of HTML-like labels | [Keep the label trees from a DOT file](#keep-the-label-trees-from-a-dot-file) |
 | check only the labels you choose | [Check chosen labels later](#check-chosen-labels-later-in-the-same-result) |
@@ -23,6 +23,9 @@ default. Their small fixed costs are listed under [memory](#memory).
 | open UTF-16 files | [Files in other encodings](#files-in-other-encodings) |
 
 ## Keep the finished part of a DOT file
+
+> **Changed in 0.6.0.** 0.5.0 keeps only the part before the first syntax error,
+> and has no `skippedRanges()`, `firstUnrepresented()` or `root_closed`.
 
 Turn on `retention.partial`:
 
@@ -55,7 +58,7 @@ subgraphs are marked partial. A statement only appears once it is complete, so
 you never see half an edge. If the file fails before a `graph` or `digraph`
 header has begun, there is no document.
 
-**Statements after an error** (unreleased). With `on_error = .collect`, the
+**Statements after an error.** With `on_error = .collect`, the
 parser skips the statement that failed, and keeps the finished statements
 after it once it has found a safe place to carry on. With `.fail_fast`, it
 keeps only the part before the error. Nothing is guessed: an unclosed quote or
@@ -64,7 +67,7 @@ invented. This setting never changes whether a file is accepted.
 
 **Finding the gaps.**
 
-- `skippedRanges()` (unreleased) lists the parts skipped after errors, in the
+- `skippedRanges()` lists the parts skipped after errors, in the
   order the parser met them, each with the scope it was in. A gap can still
   contain kept statements: when the edge `{ d } -> ;` fails, its whole text is
   a gap, but the statement `d` inside the braces is kept.
@@ -77,7 +80,7 @@ invented. This setting never changes whether a file is accepted.
 - Something missing at the end, such as a final `}`, has no bytes, so no range
   shows it. Look at the diagnostics and the completeness calls as well as the
   ranges.
-- `document.root_closed` (unreleased) is `true` once the parser has read the
+- `document.root_closed` is `true` once the parser has read the
   graph's closing `}`. That `}` is kept even if the parse is cancelled right
   after it. It doesn't mean the rest of the file was checked:
   `unrepresented()` can still show text after the `}`, such as a trailing
@@ -88,7 +91,7 @@ limits, run-time settings and [sessions](EXECUTION.md). A session's document is
 readable only once the session has finished, not while it is paused. `measure`
 still returns sizes only for a successful parse.
 
-**Cost of `scope.state()`** (unreleased). On a partial document, it reads
+**Cost of `scope.state()`.** On a partial document, it reads
 through all the statements inside that scope each time you call it. Calling it
 for every scope of a deeply nested outline can take time that grows with the
 square of the size, so don't do it on every keystroke. On a complete document
@@ -98,7 +101,7 @@ it is instant.
 partial document is never `documentValid()`. Validating a partial document
 checks only what was kept, and the validation result says it didn't cover
 everything: its `coverage` is `.incomplete`, with the byte offset of the first
-part that wasn't kept. `document.firstUnrepresented()` (unreleased) gives the
+part that wasn't kept. `document.firstUnrepresented()` gives the
 same offset. `parseAndValidate` validates the kept part after a syntax error
 when collecting errors, but not after a stop or a fail-fast error.
 
@@ -116,7 +119,7 @@ Use the statement and scope views; they always give a safe outline. The raw
 arrays can contain things the views hide:
 
 - port references or chain links of a statement that wasn't finished. Its
-  attribute pairs are removed (unreleased).
+  attribute pairs are removed.
 - order entries for statements still being built. `statement(id)` returns
   `null` for those, and iterators and counts skip them.
 - a subgraph at the start of a statement only becomes a standalone statement
@@ -127,7 +130,7 @@ arrays can contain things the views hide:
 
 ## Show names while the user types
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 A document only has statements that are finished. To show names **before**
 their statement is finished, use [early events](EVENTS.md#outline-while-typing)
@@ -147,7 +150,7 @@ if its statement never finishes, and the library builds no tree.
 
 ## Partial semantic graph
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 `dot.ir.parsePartial` builds the [semantic graph](IR.md#partial-graphs-for-editors)
 from a file with errors: one node per name, the edges, and each attribute's
@@ -157,7 +160,7 @@ and colors kept from before and after a broken statement.
 
 ## Editor position conversion
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 Positions in the library are byte offsets into your source. Editors and
 language servers usually want a line and a column. `textPosition` converts one
@@ -330,7 +333,7 @@ still works with keeping off. Asking it to keep trees is rejected before
 parsing: `error.MarkupRetentionUnsupported` for run-time settings, or a compile
 error for compiled ones.
 
-**In the semantic graph** (unreleased), you can reach a kept tree from an
+**In the semantic graph**, you can reach a kept tree from an
 attribute value, including an inherited label or one part of a joined value.
 See [reading graph attribute values](IR_VALUES.md).
 
@@ -458,7 +461,7 @@ an error.
 Some editors and Windows tools save files as UTF-16. To parse them without
 converting, see [source encodings](ENCODINGS.md). Positions and columns are
 always counted in bytes of your source. To turn them into an editor's line and
-column, use [textPosition](#editor-position-conversion) (unreleased).
+column, use [textPosition](#editor-position-conversion).
 
 ## Memory
 
@@ -470,7 +473,7 @@ column, use [textPosition](#editor-position-conversion) (unreleased).
 - **With fixed buffers**, nothing extra is allocated.
 - **Keeping the part before a failure** needs no extra scanning or
   allocation: the parser returns what it had already built.
-- **Keeping statements after an error** (unreleased) stores them like any
+- **Keeping statements after an error** stores them like any
   others. Each skipped part also takes two extra statement slots (16 bytes in
   all, on current targets). Growing storage allocates them as needed; with
   fixed buffers, count them in `statements`. If there is no room, the parse
@@ -503,7 +506,7 @@ See the [roadmap](ROADMAP.md).
 
 - [partial_documents.zig](../examples/partial_documents.zig): a partial DOT
   document, and a complete one with a partial label
-- [partial_graph.zig](../examples/partial_graph.zig) (unreleased): the edges
+- [partial_graph.zig](../examples/partial_graph.zig): the edges
   and colors kept from before and after a broken statement, read through the
   [semantic graph](IR.md#partial-graphs-for-editors)
 - [attached_markup.zig](../examples/attached_markup.zig): check chosen labels

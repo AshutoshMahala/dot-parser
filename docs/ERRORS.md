@@ -116,7 +116,7 @@ each label's own result. `result.documentValid()` covers both.
 
 ### With string checks
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 A profile with [string checks](STRINGS.md#attribute-processing-in-dot-and-markup)
 on returns two parts: `result.host` is the ordinary result described above, and
@@ -136,8 +136,8 @@ When parsing succeeds, `result.validation` holds the validation result.
 | `.insufficient_scratch` | A check needed a scratch array that was too small, so no checks ran. See [optional checks](POLICIES.md#optional-checks). |
 | `.unsupported_encoding` | This validator can't read the document's [encoding](ENCODINGS.md). Validate with a profile that has that reader. A UTF-8 validator can also check documents from an ASCII-only profile. |
 
-Profiles that read [several encodings](ENCODINGS.md) report this outcome too
-(unreleased); in 0.5.0 their `validate` returned `error.UnsupportedEncoding`.
+Profiles that read [several encodings](ENCODINGS.md) report this outcome too;
+in 0.5.0 their `validate` returned `error.UnsupportedEncoding`.
 This is validation of an existing document. Source admission before parsing
 can still return `error.UnsupportedEncoding` when the reader is unavailable.
 
@@ -188,8 +188,8 @@ not sorted by position across steps:
   DOT validation findings.
 - Markup validation works through the markup from start to end, but reports
   Graphviz content-placement findings after all its other findings.
-- With [string checks](STRINGS.md#attribute-processing-in-dot-and-markup)
-  (unreleased), string findings come last, after DOT validation.
+- With [string checks](STRINGS.md#attribute-processing-in-dot-and-markup),
+  string findings come last, after DOT validation.
 
 So a validation error near the top of a file can appear after a syntax warning
 near the bottom. If you want them sorted by position, sort the bag by `span`.
@@ -292,7 +292,7 @@ to stderr, or render it to any writer you choose.
 
 ### Print a bag to stderr
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 For a small command-line program:
 
@@ -424,7 +424,7 @@ all. That only changes the reporting: the outcome stays
 `.unsupported_feature`, or `.invalid_syntax` if the file also has syntax
 errors.
 
-String values can be turned off the same way (unreleased): with a string rule
+String values can be turned off the same way: with a string rule
 of `.none`, each matching value is reported with the same code and setting, and
 counted in `result.string.unsupported`. See
 [string checks](STRINGS.md#attribute-processing-in-dot-and-markup).
@@ -452,7 +452,7 @@ Everything above applies to the markup parser too, with these differences:
   `related`, such as the opening tag that a wrong closing tag fails to match.
 - **One bag for both.** When you [check labels during DOT parsing](LABELS.md),
   the profile provides one bag type that holds both kinds of diagnostic, and
-  `Parser.console` prints both. String checks (unreleased) work the same way.
+  `Parser.console` prints both. String checks work the same way.
 
 ## Error codes
 
@@ -473,7 +473,7 @@ the severity you chose for that check.
 | Code | When |
 | --- | --- |
 | `E.Syntax.Byte.003` | A byte that can't start anything in DOT, or a NUL byte inside quotes |
-| `E.Syntax.Operator.003` | A `-` that isn't `--` or `->`, such as `a - b`, `-->` or `a---b`. A number after `---` is negative, as in Graphviz: `a---1` is `a -- -1` (unreleased; 0.5.0 rejects it). |
+| `E.Syntax.Operator.003` | A `-` that isn't `--` or `->`, such as `a - b`, `-->` or `a---b`. A number after `---` is negative, as in Graphviz: `a---1` is `a -- -1` (0.5.0 rejects it). |
 | `W.Syntax.Operator.003` | `-->`, `---` or a lone `-` accepted by the lenient setting |
 | `W.Syntax.Grammar.034` | An empty statement (`;`) accepted by the lenient setting |
 | `E.Syntax.Numeral.001` | `.` or `-.` with no digit |
@@ -487,9 +487,9 @@ the severity you chose for that check.
 | `E/W.Validation.Operator.002` | The edge operator doesn't match the graph kind |
 | `E/W.Validation.Encoding.003` | Text that isn't valid in the file's encoding (optional check; skips HTML-like labels) |
 | `E/W.Validation.Attribute.035` | The same key twice on one statement (optional check) |
-| `E/W.Validation.Attribute.009` | An attribute name Graphviz doesn't know, an optional check (unreleased) |
+| `E/W.Validation.Attribute.009` | An attribute name Graphviz doesn't know, an optional check |
 | `E/W.Validation.Restriction.003` | Input uses something you restricted, such as ports or subgraphs (optional check) |
-| `E/W.Profile.Feature.009` | Input uses a feature your settings turned off: an HTML-like label, or a string value whose rule is `.none` (unreleased) |
+| `E/W.Profile.Feature.009` | Input uses a feature your settings turned off: an HTML-like label, or a string value whose rule is `.none` |
 | `E.Resource.Capacity.026` | A limit or fixed buffer was full; `details` names which one |
 | `E.Resource.Memory.026` | The allocator ran out of memory |
 
@@ -510,12 +510,12 @@ The full list, with summaries and hints, is in
 | `E/W.Validation.Attribute.006` | The same attribute twice on one element |
 | `E/W.Validation.Encoding.003` | Text that isn't valid in the file's encoding (optional check) |
 | `E/W.Validation.Name.003` | A name that breaks the selected name rule (optional check) |
-| `E/W.Validation.Reference.003` | A named reference missing from the selected list, like `&nbsp;` (optional check). In Graphviz mode, also a reference Graphviz doesn't know, checked by default (unreleased). |
+| `E/W.Validation.Reference.003` | A named reference missing from the selected list, like `&nbsp;` (optional check). In Graphviz mode, also a reference Graphviz doesn't know, checked by default. |
 | `E/W.Validation.Tag.009` | An element Graphviz doesn't know (Graphviz mode) |
 | `E/W.Validation.Attribute.009` | An attribute not allowed on that Graphviz element, like `COLOR` on `<B>` (Graphviz mode) |
-| `E/W.Validation.Content.003` | In Graphviz mode, content in a place the label rules don't allow, like a `TD` outside a `TR` (unreleased) |
-| `E/W.Validation.Attribute.003` | In Graphviz mode, an attribute value that isn't allowed, or a required attribute that is missing (unreleased) |
-| `E/W.Profile.Feature.009` | Something the parser doesn't handle: `<?...?>`, `<!DOCTYPE>`, a UTF-16 or UTF-32 byte order mark in a profile that only reads UTF-8, or a string value whose rule is `.none` (unreleased) |
+| `E/W.Validation.Content.003` | In Graphviz mode, content in a place the label rules don't allow, like a `TD` outside a `TR` |
+| `E/W.Validation.Attribute.003` | In Graphviz mode, an attribute value that isn't allowed, or a required attribute that is missing |
+| `E/W.Profile.Feature.009` | Something the parser doesn't handle: `<?...?>`, `<!DOCTYPE>`, a UTF-16 or UTF-32 byte order mark in a profile that only reads UTF-8, or a string value whose rule is `.none` |
 | `E.Resource.Capacity.026` | A limit or fixed buffer was full, or the [closing-tag search allowance](MARKUP.md#closing-tag-typo-recovery) ran out; `details` names which one |
 | `E.Resource.Memory.026` | The allocator ran out of memory |
 
@@ -523,7 +523,7 @@ The full list is in [src/markup/diagnostic.zig](../src/markup/diagnostic.zig).
 
 ### String check codes
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 [String checks](STRINGS.md) report under their own name, `string_processor`:
 
@@ -544,14 +544,14 @@ The full list is in [src/string/diagnostic.zig](../src/string/diagnostic.zig).
   `./zig-out/bin/check_file graph.dot`, with `--compact` for one-line output or
   `--fail-fast` to stop at the first error.
 - [build_graph.zig](../examples/build_graph.zig): print a bag to stderr with
-  `printDiagnostics` (unreleased)
+  `printDiagnostics`
 - [policies.zig](../examples/policies.zig): warnings, lenient mode and counts
 - [markup.zig](../examples/markup.zig): markup diagnostics printed with
   `markup.console`
 - [composed_markup.zig](../examples/composed_markup.zig): DOT and markup
   diagnostics in one bag
 - [string_processor.zig](../examples/string_processor.zig): string checks with
-  DOT, markup and string diagnostics in one bag (unreleased)
+  DOT, markup and string diagnostics in one bag
 
 Run them with `zig build examples`. Each program is also installed in
 `zig-out/bin/`.

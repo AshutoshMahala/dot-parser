@@ -1,6 +1,7 @@
 # Open design decisions
 
 Last reconciled: 2026-10-12 (0.5.0 release preparation; delivered editor, encoding and Graphviz vocabulary slices reconciled).
+Release status updated for 0.6.0 on 2026-12-22.
 
 Split out of `REQUIREMENTS.md` §16 (2026-07-18). Question numbers (Q1–Q40)
 are stable: they are never renumbered, deleted, or reused, and new questions
@@ -26,20 +27,20 @@ documentation and changelog, not every implemented entry in this file.
 ## Current delivery and unfinished decisions
 
 This table is a navigation aid, not a new feature commitment. Its implemented
-features are available in 0.5.0 unless explicitly marked Unreleased; remaining requirements and proposals are not
+features are available in 0.6.0 unless explicitly marked Unreleased; remaining requirements and proposals are not
 release promises. No “in progress” status is assigned merely because a topic
 has been discussed.
 
 | Area | Implemented | Still undecided or undelivered |
 | --- | --- | --- |
 | Policies — Q35/Q36 | Typed baselines/overrides, verification, settings migration, initial lenient syntax and optional checks | Keyword-as-name contexts, optional deviation history, semantic rules and performance gates |
-| Markup — Q40 | Structural parsing/checks, local scopes, Graphviz vocabulary/case matching, bounded typo recovery and partial-prefix retention; Unreleased Graphviz placement/value/reference checks | Extended dialects, custom catalogs, summaries and gap-aware partial trees |
+| Markup — Q40 | Structural parsing/checks, local scopes, Graphviz vocabulary/case matching, bounded typo recovery, partial-prefix retention and Graphviz placement/value/reference checks | Extended dialects, custom catalogs, summaries and gap-aware partial trees |
 | Processors — Q40 | Custom compile-time bindings, delayed/one-shot integration, retained-attribute string routing, workspace reuse and owned label retention | No-tree string execution, fixed/resumable composition and broader profile API |
-| Editor data | Opt-in DOT comments, markup prefixes, attached label trees and scope/subtree completeness; Unreleased DOT recovered regions/gaps, public events, delimiter observations, commit extents and terminal coverage | Markup recovered regions, incremental edits and a language-server layer |
+| Editor data | Opt-in DOT comments, markup prefixes, attached label trees, scope/subtree completeness, DOT recovered regions/gaps, public events, delimiter observations, commit extents and terminal coverage | Markup recovered regions, incremental edits and a language-server layer |
 | Execution — Q27 | Fixed bounded parsing, cancellation; markup validation cancellation | Metered/resumable validation, DOT validation cancellation, shared budgets and chunked input |
 | Encoding — Q23 | Raw units, optional scope-owned encoding validation, native UTF-16/32 readers and byte-coordinate provenance | Native sessions, metered validation and native source excerpts |
-| Graph layer — Q5/Q17/Q35 | Source-shaped syntax; Unreleased Document lowering, complete/partial event lowering with observers, UTF-8/ASCII sessions and caller-owned storage, symbolic topology, effective attributes/endpoint ports, borrowed values, bulk attribute folding, qualified partial queries/iteration/materialization, resumable operations, fixed-storage Document construction, query scratch and materialization, optional connection/scope indexes and materialized adjacency; slice-2 verification/performance pass complete | Label-port binding, markup-result association, native event sessions, consumer adapters, marshal/unmarshal and the cgraph compatibility choices listed in the public IR guide; remaining optional performance costs are recorded in the performance report |
-| Footprint/release — Q7/Q14/Q15/Q16/Q24/Q40 | Fixed storage and compile-time specialization. Public Zig API stability starts with 0.6.0 (Unreleased). | Board budgets, broader grammar exclusion, acceptance thresholds and markup versioning |
+| Graph layer — Q5/Q17/Q35 | Source-shaped syntax; Document lowering, complete/partial event lowering with observers, UTF-8/ASCII sessions and caller-owned storage, symbolic topology, effective attributes/endpoint ports, borrowed values, bulk attribute folding, qualified partial queries/iteration/materialization, resumable operations, fixed-storage Document construction, query scratch and materialization, optional connection/scope indexes, materialized adjacency, typed/custom/Graphviz value reads, markup-result association and label-port lookup; slice-2 verification/performance pass complete | Record-label ports, native event sessions, consumer adapters, marshal/unmarshal and the cgraph compatibility choices listed in the public IR guide; remaining optional performance costs are recorded in the performance report |
+| Footprint/release — Q7/Q14/Q15/Q16/Q24/Q40 | Fixed storage and compile-time specialization. Public Zig API stability starts with 0.6.0. | Board budgets, broader grammar exclusion, acceptance thresholds and markup versioning |
 
 Decision status and delivery status remain separate. Preserve question IDs and
 settled rationale; the historical reconciliation log records old checkpoints,
@@ -196,7 +197,7 @@ resolution and compile-time feature removal remain future work. *(Embodied:
 **Q2 — Is the primary public result a syntax AST, an event stream, or equal
 support for both?**
 Both, layered: the borrowed `Document` remains the convenient public result.
-Unreleased `Profile.Events(Sink)` offers event-only one-shot output and UTF-8
+`Profile.Events(Sink)` (since 0.6.0) offers event-only one-shot output and UTF-8
 sessions through the same event contract used by builders and the sizing sink.
 Tentative statement pieces have commit/abort, nested scope and skipped-range
 notifications. Consumers bind at
@@ -317,7 +318,7 @@ interpretation policies through `Profile` (Q35). *(Embodied: `src/dot/parser.zig
 
 **Q5 — Is semantic resolution part of this package or a sibling package?**
 This package, as a separate optional layer (`DotIR` + explicit lowering
-passes) — never inside the parser core. Unreleased Document-based topology and
+passes) — never inside the parser core. Since 0.6.0, Document-based topology and
 direct effective-attribute/default queries and borrowed component views with
 all-attribute iteration are in `src/ir/`. Explicit materialization folds
 edge attributes by default under the same expansion limits/cancellation, with
@@ -330,7 +331,7 @@ endpoint structure (`syntax()`) separate from the opt-in first-colon Graphviz
 reading (`graphvizParts()`). Lone compass-like identifiers remain ambiguous;
 unknown suffix text is preserved, and origins name written sides rather than
 stored orientation. No additional retained storage is needed. Label-port
-existence/binding remains; complete/partial event lowering and observer forwarding
+lookup in checked tables/cells is implemented; record labels remain. Complete/partial event lowering and observer forwarding
 are implemented, including UTF-8/ASCII sessions and fixed event construction. Fixed-storage Document
 construction now shares direct/session lowering with explicit capacity bounds,
 checked bindings, reusable scratch and terminal shortfalls, without automatic
@@ -423,7 +424,7 @@ revisit only after profiling demonstrates value. *(Embodied: no threading
 anywhere; frozen documents are share-safe per R-CON-003.)*
 
 **Q24 — When will the first stable compatibility boundary be declared?**
-**Decided for 0.6.0 (Unreleased).** The public Zig APIs of all three modules,
+**Decided for 0.6.0.** The public Zig APIs of all three modules,
 including DOT events, IR and diagnostic identities, are stable from this
 release. Breaking changes should be rare and include migration guidance.
 Internal storage layouts and binary compatibility remain outside this scope.
@@ -1049,7 +1050,7 @@ tables; runtime requests for excluded folding fail policy verification. Built-in
 case overrides apply only to comparison-based rules; custom comparison participation
 is explicit. See [standalone strings](../STRINGS.md) for the actual API and costs.
 
-**ASCII comparison added 2026-10-19 (Unreleased).** `.ascii_case_insensitive`
+**ASCII comparison added 2026-10-19 (released in 0.6.0).** `.ascii_case_insensitive`
 folds only `A`–`Z` across compiled source encodings, without Unicode tables.
 It is available in fixed/runtime policies, per-check overrides and the shared
 custom-validator helpers, including metered/cancellable sessions. Exact remains
@@ -1102,7 +1103,7 @@ from validity and operation completion; unrequested inner processing differs
 from pending processing. An inner failure alone does not make the outer syntax
 partial. `retention.partial` is default-off and independent of `on_error`, with
 compile-time/runtime parity. No guessed delimiters or healed retained trees.
-Unreleased collecting DOT retention resumes after recoverable errors and records
+Since 0.6.0, collecting DOT retention resumes after recoverable errors and records
 gaps as paired tags in existing order storage. Markup and fail-fast DOT retain
 prefixes. Terminal salvage uses no allocation or stack walk; growing DOT operations reserve constant ownership
 metadata before parsing. Direct validation reports missing coverage. Safely
@@ -1160,13 +1161,13 @@ need not leave a document.
 | Delegated policies | String attribute routing, precedence and runtime child patches implemented; per-attribute markup routing remains open |
 | Deeper/string processing | Default passthrough, logical readers, mapped findings and retained-attribute nesting implemented; no-tree execution, safe fixes and shared budgets remain open |
 | Profile/API redesign | Deferred discussion; workspace reuse did not decide it |
-| Summary index / caching / broader events | Optional proposals; initial public DOT event-only output is Unreleased |
-| Gap-aware partial-tree publication | DOT later regions/gaps are Unreleased; markup remains prefix-only |
+| Summary index / caching / broader events | Optional proposals; initial public DOT event-only output shipped in 0.6.0 |
+| Gap-aware partial-tree publication | DOT later regions/gaps shipped in 0.6.0; markup remains prefix-only |
 | Native encoding execution | Initial one-shot paths implemented; native session dispatch, metered validation and native excerpts remain |
 | Packaging/versioning | Open; an independent module does not decide separate packages/version numbers |
 | Cross-parser boundary survey | Optional follow-up, not a gate on delivered recognition |
 
-Markup and DOT share the 0.5.0 package version. Separate markup versioning,
+DOT, markup and string processing share the 0.6.0 package version. Separate markup versioning,
 browser compatibility and future implementation schedules are not established here.
 Performance approval is separate from functional delivery; preserve the
 [standard-machine gate](MARKUP.md#verification-and-performance-gates).
@@ -1192,7 +1193,7 @@ per-profile binary-size thresholds await the profile work. *(Embodied:
 which lowering passes are in version 1?**
 The document side is now concrete: source-shaped, source-ordered, no
 deduplication, no implicit nodes, no attribute semantics. The `DotIR` side
-now has a first unreleased topology increment: explicit lowering from accepted
+now has a first topology increment, released in 0.6.0: explicit lowering from accepted
 complete Documents, logical identities, shared mention ranges with immutable
 scope-prefix snapshots, symbolic connections and explicit materialization.
 Named scopes are parent-qualified; singleton endpoints carry node IDs directly.
@@ -1249,7 +1250,7 @@ handles; adjacent chain links share their middle port record. Node-statement
 suffixes need no edge-port allocation, while source spans and effective port
 semantics remain unchanged. Direct, resumable and fixed lowering share this
 representation; explicit capacities/bounds and shortfalls include endpoint
-ports. An unreleased `.capabilities.attributes = false` now specializes the
+ports. Since 0.6.0, `.capabilities.attributes = false` specializes the
 allocator-backed complete/partial representation and shared lowering drivers.
 It omits declarations, attribute pools/maps/defaults and attribute-only
 continuations/coverage fields; symbolic topology, provenance, written ports and
@@ -1447,7 +1448,7 @@ contracts; native parsing does not silently normalize or replace source data.
 *(Embodied: `src/dot/lexer/`, `src/dot/validation_checks.zig`,
 [supported syntax](../SUPPORTED_SYNTAX.md); R-PORT-006.)*
 
-**Tooling additions after 0.5.0:** `Profile.inspectSource` exposes encoding
+**Tooling additions in 0.6.0:** `Profile.inspectSource` exposes encoding
 admission reasons and original-byte spans without changing parse signatures.
 `location.textPosition` derives optional zero-based UTF-8/UTF-16/code-point
 columns, leaving byte spans and normal parsing untouched. Logical identifier
@@ -1578,7 +1579,7 @@ Historical checkpoints below describe their dates, including features that were
 pending then and are implemented now. Current status is given above under each
 question; these entries are not a second task list.
 
-- 0.6.0 (unreleased) — Q24 settled for all three modules, including the
+- 0.6.0 (2026-12-22) — Q24 settled for all three modules, including the
   public event API in Q11. The experimental policy applied through 0.5.0.
 
 - 2026-10-03 — Documentation consolidation: preserve Q1–Q40 and decision status,

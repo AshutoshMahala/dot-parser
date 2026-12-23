@@ -102,12 +102,12 @@ is a separate check, described [below](#checking-that-the-text-is-valid).
 If cancellation is on and was already requested, nothing is read and you get
 the ordinary cancelled result (`outcome == .cancelled`, or
 `completion == .cancelled` from markup validation), for every encoding.
-`encoding.InputError` holds only the four errors above (unreleased: in 0.5.0,
+`encoding.InputError` holds only the four errors above (in 0.5.0,
 UTF-16, UTF-32 and ASCII input returned `error.Cancelled` instead).
 
 ### Check the encoding yourself
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 `Parser.inspectSource(source, encoding)` runs the same checks without parsing.
 It works on every profile, including UTF-8-only ones, which is where it helps
@@ -189,7 +189,7 @@ labels. That part belongs to the label checker and its own
   CDATA. `validateScope` and `validateScopeIn` check only the range you give
   them. A UTF-16 surrogate pair split by the edge of that range counts as
   invalid.
-- [String checks](STRINGS.md) (unreleased) don't depend on these settings: a
+- [String checks](STRINGS.md) don't depend on these settings: a
   value whose text isn't valid in its encoding never passes a string check.
 
 Markup's [closing-tag search allowance](MARKUP.md#closing-tag-typo-recovery)
@@ -248,8 +248,8 @@ try dot.console.render(finding, .{
   units or the characters an editor shows.
 - For zero-based positions in UTF-8 bytes, UTF-16 units or code points, as
   editors use, call
-  [`location.textPosition`](EDITORS.md#editor-position-conversion)
-  (unreleased). Stored spans and diagnostic positions stay in original bytes.
+  [`location.textPosition`](EDITORS.md#editor-position-conversion).
+  Stored spans and diagnostic positions stay in original bytes.
 - The console renderer writes UTF-8. Tag names quoted in a message are decoded
   in a small fixed buffer.
 - For UTF-16 and UTF-32 files, boxed output currently shows compact location
@@ -269,8 +269,7 @@ try dot.console.render(finding, .{
 - Supported so far: one-call parsing with an allocator or fixed buffers,
   measuring, validation, markup workspaces, and both ways of checking labels.
   Event-only parsing ([EVENTS.md](EVENTS.md)), the graph layer
-  ([IR.md](IR.md)) and [string checks](STRINGS.md) also read these encodings
-  (unreleased).
+  ([IR.md](IR.md)) and [string checks](STRINGS.md) also read these encodings.
 - Step-by-step sessions exist only on UTF-8-only profiles. A profile that lists
   any other reader, including ASCII, has no `Session`.
 - This isn't a string converter, a Unicode normaliser, a way to detect the
@@ -280,7 +279,7 @@ try dot.console.render(finding, .{
 
 - [check_file.zig](../examples/check_file.zig): check the encoding with
   `inspectSource` before parsing, and report a clear message for a file that
-  needs another reader (unreleased)
+  needs another reader
 
 No example program reads UTF-16 or UTF-32 yet. Run the examples with
 `zig build examples`; each program is also installed in `zig-out/bin/`.

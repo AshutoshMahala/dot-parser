@@ -14,15 +14,14 @@ The package has three independent modules:
 - **`markup_parser`** parses HTML-like markup, such as Graphviz's
   `label=<<b>Hi</b>>` labels. It can check labels while DOT is parsed, or work
   on its own with no DOT at all. By default it checks labels against
-  Graphviz's rules: tag and attribute names since 0.5.0, and also label
-  content, attribute values and references (unreleased). Select
-  [structural mode](docs/MARKUP.md) for other markup.
-- **`string_processor`** (unreleased) checks string values: exact matches,
+  Graphviz's rules: tag and attribute names, label content, attribute values
+  and references. Select [structural mode](docs/MARKUP.md) for other markup.
+- **`string_processor`** checks string values: exact matches,
   allowed values, or your own rules. It works on its own, or on chosen DOT and
   markup attributes. See [standalone string checks](docs/STRINGS.md).
 
 On top of the parser, the optional [`dot.ir` graph layer](docs/IR.md)
-(unreleased) works out what a file means: one node per name, which subgraphs
+works out what a file means: one node per name, which subgraphs
 each node is in, and each node's and edge's attributes after defaults. Edge
 sets like `a -> { b c }` stay compact until you ask for individual edges.
 When you ask, it reads an attribute value as a number, an enum or your own
@@ -31,7 +30,7 @@ memory. Ordinary parsing doesn't run it or allocate anything for it.
 
 > **The public Zig API is stable starting with 0.6.0.** We expect breaking
 > changes to be rare. See [what stability covers](docs/DESIGN.md#api-stability)
-> and the [changelog](CHANGELOG.md#unreleased) for changes since 0.5.0.
+> and the [changelog](CHANGELOG.md) for changes since 0.5.0.
 
 ```dot
 digraph Pipeline {
@@ -64,7 +63,7 @@ digraph Pipeline {
   itself.
 - **Bring your own processor.** Swap in your own label checker at compile time.
   Its settings plug into the same settings system as DOT's.
-- **A graph when you want one** (unreleased). The optional
+- **A graph when you want one.** The optional
   [graph layer](docs/IR.md) gives unique nodes, effective attributes, typed
   values and individual edges, with limits on how much work and memory it may
   use.
@@ -148,10 +147,10 @@ This program is [examples/quick_start.zig](examples/quick_start.zig).
 
 ## Install
 
-The development version requires Zig **0.17.0**. Add it to your project:
+You need Zig **0.17.0**. Add the package to your project:
 
 ```sh
-zig fetch --save git+https://github.com/AshutoshMahala/dot-parser#main
+zig fetch --save git+https://github.com/AshutoshMahala/dot-parser#v0.6.0
 ```
 
 Then import the modules you need in your `build.zig`:
@@ -161,14 +160,14 @@ const dot_parser = b.dependency("dot_parser", .{ .target = target, .optimize = o
 exe.root_module.addImport("dot_parser", dot_parser.module("dot_parser"));
 // Only if you check labels or parse markup:
 exe.root_module.addImport("markup_parser", dot_parser.module("markup_parser"));
-// Only if you check string values (unreleased):
+// Only if you check string values:
 exe.root_module.addImport("string_processor", dot_parser.module("string_processor"));
 ```
 
-This selects the development branch, which these docs follow. For the latest
-tagged release, use `#v0.5.0` with Zig **0.16.0** instead. Anything marked
-"unreleased" in these docs isn't in that release, and neither is support for
-Zig 0.17.0. The [changelog](CHANGELOG.md) lists what changed and what breaks.
+This installs the latest release, 0.6.0. These docs follow the `main` branch:
+anything marked **Unreleased** isn't in 0.6.0 yet. To use those features,
+replace `#v0.6.0` with `#main`. If you're still on Zig 0.16.0, use `#v0.5.0`.
+The [changelog](CHANGELOG.md) lists what changed and what breaks.
 
 ## What it understands
 
@@ -201,7 +200,7 @@ It reports what the file says. It does not work out what the file means:
   [keep comments](docs/READING_DOCUMENTS.md#comments) if you ask.
 
 You can do these on top of the parsed document. The optional
-[graph layer](docs/IR.md) (unreleased) does some of them for you, but only
+[graph layer](docs/IR.md) does some of them for you, but only
 when you call it: it applies defaults, finds the unique nodes, expands edge
 sets when you ask for edges, and reads a value as a number, an enum or your
 own type when you ask. It still doesn't lay out graphs or fill in Graphviz's
@@ -216,10 +215,10 @@ explains these choices.
 | --- | --- |
 | [Getting started](docs/GETTING_STARTED.md) | parse your first DOT file and read the result |
 | [Reading a parsed graph](docs/READING_DOCUMENTS.md) | walk nodes, edges, attributes, ports and subgraphs as written |
-| [Semantic graph](docs/IR.md) (unreleased) | get unique nodes, subgraph membership, effective attributes and individual edges, also from unfinished files |
-| [Reading graph attribute values](docs/IR_VALUES.md) (unreleased) | read a value as a number, an enum or your own type, check Graphviz attributes such as `width` and `rankdir`, find a value's label tree or the table cell an edge's port names, or read every edge's attributes at once |
-| [Graph memory, small steps and events](docs/IR_CONTROL.md) (unreleased) | build or query the graph in caller-owned buffers or in small steps, or build it straight from parse events without keeping the document |
-| [DOT events](docs/EVENTS.md) (unreleased) | build your own index, outline or graph straight from the parse, without the library's document |
+| [Semantic graph](docs/IR.md) | get unique nodes, subgraph membership, effective attributes and individual edges, also from unfinished files |
+| [Reading graph attribute values](docs/IR_VALUES.md) | read a value as a number, an enum or your own type, check Graphviz attributes such as `width` and `rankdir`, find a value's label tree or the table cell an edge's port names, or read every edge's attributes at once |
+| [Graph memory, small steps and events](docs/IR_CONTROL.md) | build or query the graph in caller-owned buffers or in small steps, or build it straight from parse events without keeping the document |
+| [DOT events](docs/EVENTS.md) | build your own index, outline or graph straight from the parse, without the library's document |
 | [Supported syntax](docs/SUPPORTED_SYNTAX.md) | check exactly which DOT input is accepted |
 | [DOT error codes](docs/ERRORS.md#dot-error-codes) | look up a DOT error or warning |
 
@@ -236,7 +235,7 @@ explains these choices.
 
 | Guide | Read it when you want to… |
 | --- | --- |
-| [Standalone string checks](docs/STRINGS.md) (unreleased) | check string values against exact matches, allowed lists or your own rules, on their own or in DOT and markup attributes |
+| [Standalone string checks](docs/STRINGS.md) | check string values against exact matches, allowed lists or your own rules, on their own or in DOT and markup attributes |
 
 **Both parsers**
 
@@ -290,11 +289,11 @@ and runs all 41, and installs each one in `zig-out/bin/`.
 | [partial_documents](examples/partial_documents.zig) | keep the finished part of a DOT file and its label trees | [Editors](docs/EDITORS.md#keep-the-label-trees-from-a-dot-file) |
 | [graphviz_vocabulary](examples/graphviz_vocabulary.zig) | check a label with Graphviz's rules: names, content, values and references | [Label rules](docs/MARKUP.md#graphviz-vocabulary) |
 | [custom_processor](examples/custom_processor.zig) | plug in your own label checker | [Own processor](docs/CUSTOM_PROCESSORS.md) |
-| [string_processor](examples/string_processor.zig) | check string values on their own, with your own rule, in steps, and on DOT and markup attributes (unreleased) | [Strings](docs/STRINGS.md) |
+| [string_processor](examples/string_processor.zig) | check string values on their own, with your own rule, in steps, and on DOT and markup attributes | [Strings](docs/STRINGS.md) |
 
 ### Graph layer examples
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 These use the optional [semantic graph](docs/IR.md) (`dot.ir`).
 

@@ -1,6 +1,6 @@
 # Graph memory, small steps and events
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 The [semantic graph](IR.md) normally allocates what it needs and runs each call
 to the end. This page is for programs that need more control:

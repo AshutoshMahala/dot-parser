@@ -3,15 +3,17 @@
 The [public Zig API](docs/DESIGN.md#api-stability) is stable starting with
 0.6.0. We expect breaking changes to be rare and mark them **Breaking**.
 
-## Unreleased
+## 0.6.0 — 2026-12-22
 
-The upcoming **0.6.0** release requires Zig 0.17.0. If you're upgrading
-from 0.5.0, the breaking changes below still apply.
+Changes since 0.5.0. This release requires Zig 0.17.0 and has breaking
+changes, marked below. From here on, the public Zig API is
+[stable](docs/DESIGN.md#api-stability). `dot_parser`, `markup_parser` and
+`string_processor` share this package version.
 
-This adds an optional graph layer for DOT (`dot.ir`), events for building your
-own output from a DOT parse, a third module for checking string values, and
-more Graphviz label checks. Partial DOT results for editors now keep the
-statements after an error, too.
+This release adds an optional graph layer for DOT (`dot.ir`), events for
+building your own output from a DOT parse, a third module for checking string
+values, and more Graphviz label checks. Partial DOT results for editors now
+keep the statements after an error, too.
 
 ### Added
 

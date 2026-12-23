@@ -21,9 +21,9 @@ future capabilities; their presence here does not mean the current code has them
 
 See [the decision/status index](OpenQuestions.md#current-delivery-and-unfinished-decisions),
 [markup design](MARKUP.md) and [processor contract](PROCESSOR_CONTRACT.md) for
-unfinished choices. Public guides describe the APIs available in 0.5.0,
-including markup/integration, opt-in editor retention and one-call native
-encoding readers. Future requirements remain separate. Stable R-* and Q* IDs
+unfinished choices. Public guides describe the APIs available in 0.6.0,
+including markup/integration, opt-in editor retention, one-call native encoding
+readers, DOT events, string checks and the graph layer. Future requirements remain separate. Stable R-* and Q* IDs
 are retained during consolidation; no requirement is waived by removing a
 completed implementation diary.
 
@@ -210,7 +210,7 @@ Retention is opt-in and independent of `.collect`/`.fail_fast`. Preserve complet
 constructs, unfinished containers and unavailable ranges without guessing repairs.
 Traversal/indices must remain safe, source borrowed, failure reasons unchanged,
 and salvaging a result must not require allocation or an unmetered stack walk.
-Unreleased DOT retention continues after safely recoverable statement errors,
+Since 0.6.0, DOT retention continues after safely recoverable statement errors,
 keeping later completed statements and explicit skipped ranges. `.fail_fast`
 still retains only the prefix. Markup retention remains prefix-only. Direct
 partial-document validation checks retained facts and reports
@@ -573,7 +573,7 @@ passed. A consumer requiring validated atomic output must retain control of
 its staging through validation as well. A reusable staging helper is deferred
 until a concrete consumer justifies its memory and binary cost (Q29).
 
-**Unreleased public DOT output:** `Profile.Events(Sink)` binds `onEvent` and
+**Public DOT output (since 0.6.0):** `Profile.Events(Sink)` binds `onEvent` and
 infallible `onAbort` at compile time. One-shot event-only output uses allocated
 or fixed nesting scratch; UTF-8 sessions share the grammar's bounded driver.
 Tentative attributes/links/references belong to a statement occurrence until
@@ -618,7 +618,7 @@ use the same pending action, dispatch credit and delivered-observation cleanup
 flag. There is no second preview queue or duplicated metered driver. Disabled
 kinds schedule nothing; the default action range and storage stay specialized.
 
-Unreleased delimiter observations report braces and brackets with original byte
+Delimiter observations (since 0.6.0) report braces and brackets with original byte
 spans, open/close side, recognized scope and skipped status. Actual recognized
 recovery closers remain recognized; skipped tokens invent no scopes or pairing.
 Selecting delimiters alone must not enable statement tracking. Independent
@@ -848,7 +848,8 @@ a lexical-stage concern rather than an implicit numeric conversion. Processor
 checks and transformations must remain distinct; transformations use explicit
 caller-owned output rather than rewriting retained source.
 
-**String integration direction (2026-10-19; not implemented):** logical values
+**String integration direction (2026-10-19; released in 0.6.0, except logical
+fixes):** logical values
 use a bounded streaming interface with an optional borrowed contiguous fast
 path. Original-source locations and operand provenance accompany decoded
 content; no mandatory whole-value copy or per-character map. Custom findings
@@ -1124,7 +1125,7 @@ bytes; a tab therefore advances it by one byte. Configurable tab stops and
 Unicode display-cell columns belong to diagnostic presentation, where the
 original line can be expanded for a terminal or editor.
 
-**Tooling helpers (implemented after 0.5.0):** optional `location.textPosition`
+**Tooling helpers (since 0.6.0):** optional `location.textPosition`
 derives zero-based UTF-8/UTF-16/UTF-32 columns without adding parser state or
 retained metadata. It allocates nothing and scans to the requested byte offset.
 Malformed units count coordinate-only replacements; no source repair occurs.
@@ -1791,7 +1792,7 @@ compatibility surface, because examples are what consumers copy.
 
 ## 20. Amendments
 
-- 0.6.0 (unreleased) — **R-ARCH-009 and R-DIAG-005** establish source
+- 0.6.0 (2026-12-22) — **R-ARCH-009 and R-DIAG-005** establish source
   compatibility for the public API, superseding the experimental policy.
 
 - 2026-10-08 — **R-FUNC-007:** extend opt-in prefix retention to DOT fixed/growing

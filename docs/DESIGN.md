@@ -14,7 +14,7 @@ use these tags to point back here. Plans that aren't built yet are in the
 
 The parser hands back DOT's own structure. It doesn't lay out graphs, doesn't
 depend on any graph library, and doesn't convert into a node-and-edge model.
-The optional [graph layer](#the-graph-layer) (unreleased) is a separate step
+The optional [graph layer](#the-graph-layer) is a separate step
 on top, and ordinary parsing never runs it.
 
 **Why:** people want very different things from a DOT file: a layout engine, a
@@ -29,7 +29,7 @@ Tags: R-FUNC-003
 Defaults are not applied. `a -> { b c }` is not expanded into edges. Repeated
 subgraphs are not merged. Numbers stay text. Duplicate attributes are kept.
 Ports are not resolved. This is what the parser and its `Document` do; the
-optional [graph layer](#the-graph-layer) (unreleased) applies DOT's rules only
+optional [graph layer](#the-graph-layer) applies DOT's rules only
 when you call it, and still keeps edge sets compact.
 
 **Why:** three reasons.
@@ -69,8 +69,8 @@ as the correct one.
 The core takes a byte slice. It doesn't open files or use the OS, threads,
 environment variables, global setup or standard output. The parsers never use
 floating point; the graph layer produces an `f32` or `f64` only when you ask
-for one (unreleased). Nothing in the input is ever run or fetched. The one
-exception is the optional `printDiagnostics` helper (unreleased): when you
+for one. Nothing in the input is ever run or fetched. The one
+exception is the optional `printDiagnostics` helper: when you
 call it, it writes to standard error through the `Io` you pass in.
 
 **Why:** the same code has to run on a microcontroller, in WebAssembly and on a
@@ -344,7 +344,7 @@ the document.
 Step-by-step sessions are optional. One credit is one tiny step: one byte
 looked at, one grammar step, or one item added. A session pauses when its
 budget runs out and resumes exactly where it stopped. Cancelling is a callback
-you provide, checked between steps; with `cancellation_interval` (unreleased)
+you provide, checked between steps; with `cancellation_interval` (since 0.6.0)
 it is checked at most that many steps apart instead of between every step. Parser
 sessions only use fixed buffers. The same state machine runs both one-call
 parsing and sessions.
@@ -383,7 +383,7 @@ See [two scanners](EXECUTION.md#two-scanners) for how to choose, and
 The grammar emits the same events to our document builders, the sizing sink or
 a consumer you provide. All use `onEvent` and an `onAbort` that can't fail;
 there is no separate builder protocol or translation layer.
-[DOT events](EVENTS.md) (unreleased) describe that contract. Pool indices,
+[DOT events](EVENTS.md) describe that contract. Pool indices,
 reservations and saved scope state belong to the builder, not to the events.
 Because the consumer is chosen at compile time, builders can inline event
 handling and skip statement-begin notifications they don't need, with no
@@ -402,7 +402,7 @@ Tags: R-MOD-011
 
 ### Early names and previews are opt-in, and never guess
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 An event consumer can ask, with `observations`, for names and statement starts
 before a statement finishes, and for a preview of an unfinished token at a
@@ -425,7 +425,7 @@ pause or at the end of the input. Both are off by default.
 
 ### Delimiters, statement ranges and coverage are separate choices
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 An event consumer can ask for brace and bracket events
 (`observations.delimiter`), for each finished statement's source range
@@ -445,7 +445,7 @@ An event consumer can ask for brace and bracket events
 
 ### Names the parser recognized have their own type
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 Complete names in events, and the names that document views return, are
 `dot.Name` values, not plain spans. `identifier.fromName` can hash and compare
@@ -514,8 +514,8 @@ Graphviz's tags and attributes and matches tag names ignoring ASCII case.
   [optional rules still never leak between dialects](#optional-rules-never-leak-between-dialects).
 - Passing the checks doesn't mean Graphviz will accept the label, and the
   docs never present it that way. Graphviz mode checks tag and attribute
-  names, and (unreleased) which elements may contain which, attribute values
-  and named references. Some differences from Graphviz remain on purpose; see
+  names, which elements may contain which, attribute values and named
+  references. Some differences from Graphviz remain on purpose; see
   [Graphviz vocabulary](MARKUP.md#graphviz-vocabulary).
 
 ### Markup recovery never guesses a tree
@@ -557,15 +557,16 @@ as closing that element while recovering.
 
 ### Partial documents for editors
 
-> **Available since 0.5.0.**
+> **Available since 0.5.0.** Keeping DOT statements after an error, and
+> `skippedRanges()`, came in 0.6.0.
 
 With `retention.partial = true`, a DOT or markup parse that fails can still
 return completed syntax. With `.collect`, DOT also keeps the statements it
-safely recovered after an error, and marks the gaps (unreleased); markup keeps
+safely recovered after an error, and marks the gaps; markup keeps
 only the part before the first error. The document says whether it is
 complete, and so does each DOT subgraph and each markup node.
 `unrepresented()` gives the unfinished end of the file; DOT's
-`skippedRanges()` gives the gaps inside it (unreleased). Keeping label trees
+`skippedRanges()` gives the gaps inside it. Keeping label trees
 from a DOT file is a separate choice.
 
 **Why:**
@@ -626,7 +627,7 @@ checking on by default, and DOT's presets don't touch `markup`.
 
 ## String checks
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 ### A separate string processor
 
@@ -665,7 +666,7 @@ at the original bytes.
 
 ## The graph layer
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 ### An optional graph layer on top of the parser
 
@@ -901,8 +902,8 @@ and lowers it.
 
 ### API stability
 
-The upcoming **0.6.0** release sets the baseline for source compatibility.
-From that release onward, you should normally be able to upgrade without
+Release **0.6.0** sets the baseline for source compatibility. From that
+release onward, you should normally be able to upgrade without
 changing your Zig code. This covers the public APIs of `dot_parser` (including
 events and `dot.ir`), `markup_parser` and `string_processor`, along with their
 documented behavior.

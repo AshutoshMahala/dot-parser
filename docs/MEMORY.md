@@ -7,7 +7,7 @@ to give it memory, and the two rules that come with that.
 Both parsers follow the same rules and offer the same three choices. The
 examples here use DOT; the markup differences are in
 [the markup parser](#in-the-markup-parser). The
-[semantic graph](IR_CONTROL.md) (unreleased) has the same choices for its own
+[semantic graph](IR_CONTROL.md) has the same choices for its own
 memory.
 
 | You want to… | Section |
@@ -65,7 +65,7 @@ cuts the arena's memory from about 14 times the source size to about 3 times
 
 ### Reuse counts from a previous document
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 When a file is edited and parsed again, you can skip the counting pass and use
 the previous document's counts as size hints:
@@ -123,7 +123,7 @@ you leave out are zero.
 
 | Field | Counts | Example |
 | --- | --- | --- |
-| `statements` | every statement, including those inside subgraphs. (unreleased) With `retention.partial` and `on_error = .collect`, also two for each part skipped after an error. | |
+| `statements` | every statement, including those inside subgraphs. With `retention.partial` and `on_error = .collect`, also two for each part skipped after an error. | |
 | `nodes` | node statements | `a;` |
 | `edges` | single edges between two nodes | `a -> b` |
 | `edge_chains` | chains between nodes | `a -> b -> c` |
@@ -253,7 +253,7 @@ listed in [Using it in an editor](EDITORS.md#memory).
 - [subgraphs.zig](../examples/subgraphs.zig): fixed buffers plus nesting space
 - [markup.zig](../examples/markup.zig): markup with an allocator and
   untrusted-input limits
-- [fixed_graph.zig](../examples/fixed_graph.zig) (unreleased): the semantic
+- [fixed_graph.zig](../examples/fixed_graph.zig): the semantic
   graph built into caller-owned buffers
 
 Run them with `zig build examples`. Each program is also installed in

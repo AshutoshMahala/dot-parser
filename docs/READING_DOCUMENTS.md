@@ -15,7 +15,7 @@ values that point into your source text.
 | visit every edge, including chains and subgraph ends | [Edges](#edges) |
 | read `key=value` pairs | [Attributes](#attributes) |
 | walk subgraphs and what is inside them | [Subgraphs](#subgraphs) |
-| compare or hash names without decoding them | [Comparing and indexing names](#comparing-and-indexing-names) (unreleased) |
+| compare or hash names without decoding them | [Comparing and indexing names](#comparing-and-indexing-names) |
 | keep and read comments | [Comments](#comments) |
 | get unique nodes or final attributes | [What you work out yourself](#what-you-work-out-yourself) |
 
@@ -27,7 +27,7 @@ values that point into your source text.
 | `document.strict` | `true` if the file starts with `strict` |
 | `document.name` | The graph's name as a range, or `null` if it has none |
 | `document.statementCount()` | Number of statements, including those inside subgraphs |
-| `document.root_closed` | (unreleased) `true` once the parser has read the graph's closing `}`. Always `true` for a complete document. A [partial document](EDITORS.md#keep-the-finished-part-of-a-dot-file) can have gaps inside and still be `true`. |
+| `document.root_closed` | `true` once the parser has read the graph's closing `}`. Always `true` for a complete document. A [partial document](EDITORS.md#keep-the-finished-part-of-a-dot-file) can have gaps inside and still be `true`. Since 0.6.0. |
 | `document.source` | The source text the document points into |
 | `document.source_info` | The source's encoding (`.encoding`) and whether it starts with a byte order mark (`.has_bom`). See [source encodings](ENCODINGS.md). |
 
@@ -62,7 +62,7 @@ Two more ways to read a value:
 - **Its size first.** `try dot.identifier.decodedLen(document.text(range))`
   gives the decoded size for UTF-8 input. For other encodings, use
   `dot.identifier.ForEncoding(actual).decodedLen`.
-- **One character at a time** (unreleased). `dot.identifier.LogicalReader(actual)`
+- **One character at a time,** since 0.6.0. `dot.identifier.LogicalReader(actual)`
   reads one name you choose, with each character's position in your source, a
   small fixed state and no buffer. Unlike decoding, it requires valid text in
   the source encoding, and it stops at an HTML-like part instead of returning
@@ -219,7 +219,7 @@ See the [subgraphs example](../examples/subgraphs.zig) and the
 
 ## Comparing and indexing names
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 `a`, `"a"` and `"a" + ""` name the same node. You can compare or hash their
 values without decoding them into a buffer:
@@ -374,7 +374,7 @@ your program, so they are left to you:
   `nodeReferences(.recursive)`.
 - **What does a port mean?** Look at the node's shape or label.
 
-(unreleased) The optional [semantic graph](IR.md) answers the first three for
+The optional [semantic graph](IR.md) answers the first three for
 you: it merges nodes by name, applies defaults and later statements to find
 each attribute's value, and expands edges to subgraphs when you ask.
 
@@ -408,7 +408,7 @@ part of a DOT file after an error. See
   is a subgraph
 - [comments.zig](../examples/comments.zig): keeping comments and reading their
   positions
-- [string_processor.zig](../examples/string_processor.zig) (unreleased): among
+- [string_processor.zig](../examples/string_processor.zig): among
   other string checks, `dot.identifier.LogicalReader` reading `"Sea" + "ttle"`
   as `Seattle`
 

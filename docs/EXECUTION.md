@@ -16,8 +16,8 @@ programs that don't use them.
 
 DOT and markup have sessions that work the same way. The examples here use DOT;
 the markup differences are in [the markup parser](#in-the-markup-parser). The
-standalone [string checker](#standalone-string-validation) (unreleased) and the
-[semantic graph](IR_CONTROL.md) (unreleased) have sessions too, with their own
+standalone [string checker](#standalone-string-validation) and the
+[semantic graph](IR_CONTROL.md) have sessions too, with their own
 kinds of steps.
 
 | You want to… | Section |
@@ -26,7 +26,7 @@ kinds of steps.
 | know what one credit pays for | [What a credit buys](#what-a-credit-buys) |
 | show progress while paused | [Checking progress](#checking-progress) |
 | stop a parse early | [Cancelling](#cancelling) |
-| check for a cancel less often | [Cancellation interval](#cancellation-interval) (unreleased) |
+| check for a cancel less often | [Cancellation interval](#cancellation-interval) |
 | pick the right session type | [Choosing the session type](#choosing-the-session-type) |
 | know what to keep alive between calls | [Rules while a session is paused](#rules-while-a-session-is-paused) |
 | choose between the two scanners | [Two scanners](#two-scanners) |
@@ -168,7 +168,7 @@ inside the library. If another thread sets your flag, make it an atomic.
 While your cancel check, diagnostic sink or event callback runs, the session
 is in the middle of a step. So there are rules for what that code may do:
 
-- (unreleased) A cancel check may call its own session's `cancel()` and then
+- A cancel check may call its own session's `cancel()` and then
   return `false`. The session stops as cancelled before another work step or
   credit is spent, just as if the check had returned `true`. This works for
   DOT and markup sessions, and for
@@ -184,7 +184,7 @@ is in the middle of a step. So there are rules for what that code may do:
 
 ### Cancellation interval
 
-> **Unreleased.** Not in 0.5.0, which always checks before every step.
+> **Available since 0.6.0.** 0.5.0 always checks before every step.
 
 Calling the cancel check before every step can cost noticeable time. Both
 parsers accept `execution.cancellation_interval` to call it less often. It is
@@ -255,8 +255,8 @@ run-time settings, `advance` returns an error union instead, and gives
 `error.MeteringDisabled` when the call's settings turn metering off.
 
 Some profiles have no `Session`: one that checks labels during parsing, one
-with [string rules](POLICIES.md#string-rules-for-attribute-values) turned on
-(unreleased), and one whose `.source_encodings` lists any reader other than
+with [string rules](POLICIES.md#string-rules-for-attribute-values) turned on,
+and one whose `.source_encodings` lists any reader other than
 UTF-8 alone, including ASCII (see [source encodings](ENCODINGS.md)).
 
 ## Rules while a session is paused
@@ -326,7 +326,7 @@ The differences:
 
 ## Standalone string validation
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 The `string_processor` module's `Profile` has sessions too. It uses the same
 `.policy.execution` settings (`metering`, `cancellation` and
@@ -346,7 +346,7 @@ long the input must stay alive.
 
 ## Measuring the cost
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 Measured numbers are in [Performance](PERFORMANCE.md#step-by-step-sessions). To
 measure on your own machine, build with `-Doptimize=fast` (or `safe`). Input
@@ -382,9 +382,9 @@ See the [roadmap](ROADMAP.md).
   session
 - [policies.zig](../examples/policies.zig): a session whose scanner and checks
   are chosen at run time
-- [string_processor.zig](../examples/string_processor.zig) (unreleased): among
+- [string_processor.zig](../examples/string_processor.zig): among
   other string checks, a string session run in small budgets
-- [resumable_graph.zig](../examples/resumable_graph.zig) (unreleased): building
+- [resumable_graph.zig](../examples/resumable_graph.zig): building
   the semantic graph from a parsed document in small steps
 
 Run them with `zig build examples`. Each program is also installed in

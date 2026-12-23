@@ -52,11 +52,11 @@ explains the shared parts and DOT's own settings. Markup's own settings are in
 | `.runtime_policy` | `true` lets each call pass a `.policy` patch. Default `false`. See [changing settings at run time](#changing-settings-at-run-time). |
 | `.source_encodings` | Which encodings can be read, chosen at compile time. Left out means UTF-8; empty means ASCII only. See [source encodings](ENCODINGS.md). |
 | `.processors.markup` | DOT only. A processor that checks HTML-like `<...>` values during parsing. See [adding a label processor](#adding-a-label-processor). |
-| `.processors.string` | (unreleased) A string processor that checks chosen attribute values. Binding it checks nothing until `.policy.string` or `.policy.attributes` asks for it. See [string rules](#string-rules-for-attribute-values). |
+| `.processors.string` | A string processor that checks chosen attribute values. Binding it checks nothing until `.policy.string` or `.policy.attributes` asks for it. See [string rules](#string-rules-for-attribute-values). |
 
 `markup.Profile(...)` takes `.policy`, `.runtime_policy`, `.source_encodings`
-and (unreleased) `.processors.string` in the same way. It also takes
-(unreleased) `.ports`, which keeps what
+and `.processors.string` in the same way. It also takes
+`.ports`, which keeps what
 [label port lookup](MARKUP.md#label-port-eligibility) needs.
 
 ## Presets
@@ -91,7 +91,7 @@ These settings exist in both parsers and mean the same thing in each:
 | `scanner` | Read bytes one at a time (`.scalar`) or in 64-byte blocks (`.block`). Same results. See [two scanners](EXECUTION.md#two-scanners). | `.scalar` |
 | `execution.metering` | Allow parsing in [small steps](EXECUTION.md) | `false` |
 | `execution.cancellation` | Allow [cancelling](EXECUTION.md#cancelling) through a callback | `false` |
-| `execution.cancellation_interval` (unreleased) | The most work steps between two calls to your [cancel check](EXECUTION.md#cancellation-interval); at least `1` | `1` |
+| `execution.cancellation_interval` | The most work steps between two calls to your [cancel check](EXECUTION.md#cancellation-interval); at least `1`. Since 0.6.0. | `1` |
 | `diagnostics.fixes` | Which [suggested fixes](ERRORS.md#suggested-fixes) to include: `.all`, `.machine_applicable` or `.off` | `.all` |
 | `diagnostics.unsupported` | How to report [unsupported input](ERRORS.md#unsupported-is-not-invalid): `.err`, `.warning` or `.silent` | `.err` |
 
@@ -133,7 +133,7 @@ change these settings for a file, parse it again.
 Lenient mode doesn't guess anything else. Missing brackets, keywords used as
 names, and spaced-out operators like `- >` are still errors.
 
-`a---1` and `a---.5` are not long operators (unreleased). Graphviz reads them
+`a---1` and `a---.5` are not long operators. Graphviz reads them
 as the edge `--` to the node `-1` or `-.5`, and so does this library, with no
 setting and no warning.
 
@@ -148,7 +148,7 @@ hide the result.
 | `ambiguous_numeral` | `.warning` | A number that runs into a letter or dot, like `1e3` (read as `1` and `e3`, as Graphviz does) |
 | `invalid_encoding` | `.off` | Text that isn't valid in the file's encoding, anywhere except inside HTML-like labels |
 | `repeated_attribute` | `.off` | The same key twice on one statement, like `[color=red, color=blue]` |
-| `graphviz.unknown_attribute` (unreleased) | `.off` | A key that isn't in the [Graphviz attribute catalog](#optional-graphviz-attribute-catalog) |
+| `graphviz.unknown_attribute` | `.off` | A key that isn't in the [Graphviz attribute catalog](#optional-graphviz-attribute-catalog) |
 | `restrictions.graph_kinds.undigraph` | `.off` | The graph is undirected |
 | `restrictions.graph_kinds.digraph` | `.off` | The graph is directed |
 | `restrictions.graph_kinds.generic` | `.off` | The graph mixes directions (see [graph kinds](#graph-kinds-and-edge-operators)) |
@@ -203,7 +203,7 @@ const checked = Checks.validate(&document, bag.sink(), .{
 
 ### Optional Graphviz attribute catalog
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 DOT allows any attribute name, so this check is off by default. Turn it on to
 catch spelling mistakes such as `shpe`:
@@ -233,7 +233,7 @@ are descriptive text from that table. The name check uses none of them.
 The catalog only checks names. It does **not** check values, apply defaults,
 check that an attribute is used on the right kind of object, or suggest
 spellings. To check the value of a few Graphviz attributes, such as `width`
-or `rankdir`, read it through the [semantic graph](IR_VALUES.md) (unreleased).
+or `rankdir`, read it through the [semantic graph](IR_VALUES.md).
 
 ### Graph kinds and edge operators
 
@@ -316,7 +316,7 @@ Hitting a limit gives the outcome `.resource_exhausted`. That means "too big
 for your settings", not "invalid". Limits count items; they don't reserve
 memory.
 
-(unreleased) With `retention.partial` and `on_error = .collect`, the parser
+With `retention.partial` and `on_error = .collect`, the parser
 also keeps the statements and comments that come after an error. They take
 buffer space and count toward the limits (including `max_comments`) like any
 others. So keeping them can fill a fixed buffer, or reach a limit, where
@@ -361,7 +361,7 @@ What the library does and doesn't guarantee:
   input, and the repeated-attribute check sorts each statement's keys.
 - **Validation isn't metered.** DOT validation (`validate`, and the validation
   step of `parseAndValidate`) can't be split into steps or cancelled. Markup
-  validation can be cancelled, but not split into steps. (unreleased) The
+  validation can be cancelled, but not split into steps. The
   [semantic graph's event sessions](IR_CONTROL.md) do run DOT validation within
   their budget.
 - **Limits are off by default.** Without the budgets above, a large input can
@@ -392,7 +392,7 @@ defer result.deinit(allocator);
 - `Runtime.validatePolicy(patch)` checks a patch without parsing anything.
   It returns `.valid`, or `.invalid` with an issue; `issue.asError()` gives the
   matching error.
-- (unreleased) Markup runtime profiles work the same way: their functions,
+- Markup runtime profiles work the same way: their functions,
   including `prepare` and session `init` and `reset`, return an error union
   too. In 0.5.0 they didn't.
 
@@ -401,7 +401,7 @@ settings, the same mistakes are compile errors.
 
 | Error | Cause |
 | --- | --- |
-| `error.InvalidCancellationInterval` (unreleased) | `execution.cancellation_interval = 0`, for both parsers. A limit of `0` is allowed. |
+| `error.InvalidCancellationInterval` | `execution.cancellation_interval = 0`, for both parsers. A limit of `0` is allowed. |
 | `error.GraphOperatorMismatchNotApplicable` | `validation.graph.operator_mismatch` is set while `treated_as` is `.generic` or `.auto` |
 | `error.GraphOperatorReadingNotApplicable` | The same for `validation.graph.operator_reading` |
 | `error.MarkupProcessorRequired` | `markup = .process` or `retention.markup = true` without a [label processor](#adding-a-label-processor) |
@@ -435,7 +435,7 @@ a run-time patch. The processor keeps its own settings, separate from DOT's.
 
 ## String rules for attribute values
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 A profile's `.policy` can hold two more fields. They choose which attribute
 values go to the string processor bound in `.processors.string`. They are
@@ -464,7 +464,7 @@ Every field of `dot.Policy`, with its default and where it is explained:
 | `validation.ambiguous_numeral` | `.err`, `.warning`, `.off` | `.warning` | [Optional checks](#optional-checks) |
 | `validation.invalid_encoding` | `.err`, `.warning`, `.off` | `.off` | [Optional checks](#optional-checks) |
 | `validation.repeated_attribute` | `.err`, `.warning`, `.off` | `.off` | [Optional checks](#optional-checks) |
-| `validation.graphviz.unknown_attribute` (unreleased) | `.err`, `.warning`, `.off` | `.off` | [Graphviz catalog](#optional-graphviz-attribute-catalog) |
+| `validation.graphviz.unknown_attribute` | `.err`, `.warning`, `.off` | `.off` | [Graphviz catalog](#optional-graphviz-attribute-catalog) |
 | `validation.restrictions.graph_kinds.undigraph` | `.err`, `.warning`, `.off` | `.off` | [Optional checks](#optional-checks) |
 | `validation.restrictions.graph_kinds.digraph` | `.err`, `.warning`, `.off` | `.off` | [Optional checks](#optional-checks) |
 | `validation.restrictions.graph_kinds.generic` | `.err`, `.warning`, `.off` | `.off` | [Optional checks](#optional-checks) |
@@ -487,12 +487,12 @@ Every field of `dot.Policy`, with its default and where it is explained:
 | `scanner` | `.scalar`, `.block` | `.scalar` | [Two scanners](EXECUTION.md#two-scanners) |
 | `execution.metering` | `true`, `false` | `false` | [Parsing in small steps](EXECUTION.md) |
 | `execution.cancellation` | `true`, `false` | `false` | [Cancelling](EXECUTION.md#cancelling) |
-| `execution.cancellation_interval` (unreleased) | `1` to `maxInt(u32)` | `1` | [Cancellation interval](EXECUTION.md#cancellation-interval) |
+| `execution.cancellation_interval` | `1` to `maxInt(u32)` | `1` | [Cancellation interval](EXECUTION.md#cancellation-interval), since 0.6.0 |
 | `diagnostics.fixes` | `.all`, `.machine_applicable`, `.off` | `.all` | [Suggested fixes](ERRORS.md#suggested-fixes) |
 | `diagnostics.unsupported` | `.err`, `.warning`, `.silent` | `.err` | [Unsupported is not invalid](ERRORS.md#unsupported-is-not-invalid) |
 
 Two more compile-time fields, `string` and `attributes`, choose
-[string rules](#string-rules-for-attribute-values) (unreleased). They aren't
+[string rules](#string-rules-for-attribute-values). They aren't
 part of `dot.Policy`.
 
 ### Settings that live elsewhere
@@ -502,9 +502,9 @@ Some opt-in features are chosen outside the DOT policy:
 | Feature | Where you choose it |
 | --- | --- |
 | Markup and label-checker settings | `markup.Profile(.{ .policy = ... })`; see [markup settings](MARKUP.md#settings) |
-| Early names, token previews and delimiters during a parse (unreleased) | Declarations on your event consumer, such as `observations`; see [DOT events](EVENTS.md) |
-| What the semantic graph keeps, its limits and small steps (unreleased) | `dot.ir.Lowering(.{ ... })`; see [semantic graph](IR.md) |
-| Standalone string checks (unreleased) | `string_processor.Profile(.{ .policy = ... })`; see [standalone string checks](STRINGS.md) |
+| Early names, token previews and delimiters during a parse | Declarations on your event consumer, such as `observations`; see [DOT events](EVENTS.md) |
+| What the semantic graph keeps, its limits and small steps | `dot.ir.Lowering(.{ ... })`; see [semantic graph](IR.md) |
+| Standalone string checks | `string_processor.Profile(.{ .policy = ... })`; see [standalone string checks](STRINGS.md) |
 
 ## Examples
 
@@ -515,7 +515,7 @@ Some opt-in features are chosen outside the DOT policy:
   from a command-line flag
 - [fixed_buffer.zig](../examples/fixed_buffer.zig): a profile with a statement
   limit and fixed buffers
-- [string_processor.zig](../examples/string_processor.zig) (unreleased): ends
+- [string_processor.zig](../examples/string_processor.zig): ends
   with a profile whose string rules check DOT `label` values and a markup
   `title` attribute
 

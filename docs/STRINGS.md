@@ -1,6 +1,6 @@
 # String checks
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 The `string_processor` module checks a piece of text against rules you choose:
 

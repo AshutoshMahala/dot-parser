@@ -1,8 +1,8 @@
 # Roadmap
 
 What is planned but not built yet. Plans can change. Features that already
-exist are described in their guides; the ones that are not in 0.5.0 are marked
-"unreleased" there.
+exist are described in their guides; any that aren't in the latest release are
+marked **Unreleased** there.
 
 ## DOT
 
@@ -13,7 +13,7 @@ exist are described in their guides; the ones that are not in 0.5.0 are marked
 - **Validation in small steps**, and DOT validation that can be cancelled.
   Markup validation can already be cancelled, but isn't counted in steps.
 - **A ready-made "untrusted input" preset** for DOT, like the one markup has.
-- **More event output.** [DOT events](EVENTS.md) (unreleased) work in one call
+- **More event output.** [DOT events](EVENTS.md) work in one call
   for every encoding, and in sessions for UTF-8. Still to do: validation for
   your own event consumers, a document and events from the same parse, label
   and string checks through events (also when building the graph from
@@ -22,7 +22,7 @@ exist are described in their guides; the ones that are not in 0.5.0 are marked
 
 ## Graph layer
 
-The [semantic graph](IR.md) (unreleased) already finds unique nodes and
+The [semantic graph](IR.md) already finds unique nodes and
 subgraph membership, resolves effective attributes, reads values as typed
 data, streams or builds edges, works on unfinished files, runs in small steps
 or in fixed memory, and can be built straight from parse events. Still to do:
@@ -64,14 +64,14 @@ other's rules.
   example. The plan is an explicit, compile-time dialect rule on the same
   engine, described as a defined subset, never as full browser HTML. This still
   needs its own design.
-- **More string integration.** [String checks](STRINGS.md) (unreleased) already
+- **More string integration.** [String checks](STRINGS.md) already
   run on chosen DOT and markup attributes. Still to do: one shared budget for
   DOT, its labels and its strings; string checks without a kept document, for
   example from events; string checks in DOT sessions and with fixed storage;
   choosing per markup attribute; suggested fixes that edit the original DOT or
   markup text; and helpers that select ranges across the parts of a joined
   value.
-- **More of a partial markup document.** Partial DOT results (unreleased) keep
+- **More of a partial markup document.** Partial DOT results keep
   the statements after an error; partial markup still keeps only the part
   before the first error. Keeping later markup with its gaps marked, and
   pausing and resuming label checks, are still to do.

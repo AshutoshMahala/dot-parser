@@ -1,6 +1,6 @@
 # Semantic graph (IR)
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 `dot.ir` is an optional layer above the parser. It works out what a DOT file
 means as a graph. You get:

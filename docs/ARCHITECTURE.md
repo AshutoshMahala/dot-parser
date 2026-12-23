@@ -10,9 +10,9 @@ The package exposes three independent modules and one shared internal module:
 
 | Module | Root file | Who uses it |
 | --- | --- | --- |
-| `dot_parser` | `src/root.zig` | Users who parse DOT. It also contains the optional graph layer, `dot.ir` (unreleased), in `src/ir.zig` and `src/ir/`. |
+| `dot_parser` | `src/root.zig` | Users who parse DOT. It also contains the optional graph layer, `dot.ir`, in `src/ir.zig` and `src/ir/`. |
 | `markup_parser` | `src/markup.zig` | Users who parse HTML-like labels, with or without DOT |
-| `string_processor` | `src/string.zig` | Users who check string values, on their own or in DOT and markup attributes (unreleased) |
+| `string_processor` | `src/string.zig` | Users who check string values, on their own or in DOT and markup attributes |
 | `parser_support` | `src/support.zig` | All three modules internally. Not imported by users directly. |
 
 The three modules never import each other. Anything they share lives in
@@ -37,7 +37,7 @@ allocator-backed, fixed buffers, and counting only (for `measure`).
 `src/dot/profile.zig` applies the chosen settings and exposes the public
 functions.
 
-`Profile.Events(Sink)` (unreleased) sends the same events to a consumer type
+`Profile.Events(Sink)` sends the same events to a consumer type
 of your own instead of a builder. `events.zig` defines the one event contract
 used by user consumers, the document builders and the sizing sink;
 `event_profile.zig` has the event-only drivers. There is no translation layer
@@ -48,7 +48,7 @@ The markup parser follows the same shape under `src/markup/`.
 
 ## How the graph layer is built
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 Building the graph from a `Document` is called *lowering* in the code and the
 API (`lowerComplete`, `loweringSession`). `src/ir.zig` defines
@@ -88,9 +88,9 @@ encodings are read.
 | File | Purpose |
 | --- | --- |
 | `src/root.zig` | The `dot_parser` module: everything users import from it |
-| `src/ir.zig` | The `dot.ir` graph layer: `Lowering(config)`, `parse`, `parsePartial` and the public graph types (unreleased) |
+| `src/ir.zig` | The `dot.ir` graph layer: `Lowering(config)`, `parse`, `parsePartial` and the public graph types |
 | `src/markup.zig` | The `markup_parser` module |
-| `src/string.zig` | The `string_processor` module (unreleased) |
+| `src/string.zig` | The `string_processor` module |
 | `src/support.zig` | The internal `parser_support` module: re-exports `src/common/` |
 
 ### `src/common/`: shared by the processors
@@ -98,13 +98,13 @@ encodings are read.
 | File | Purpose |
 | --- | --- |
 | `location.zig` | Byte spans and lazily computed line and column locations |
-| `text_position.zig` | Optional conversion to editor lines and columns (unreleased) |
+| `text_position.zig` | Optional conversion to editor lines and columns |
 | `reporting.zig` | Diagnostic sinks, fixed and growable bags, fixes, stop reasons |
 | `wdp.zig` | Builds diagnostic codes and their short ids at compile time |
 | `execution.zig` | The cancel-check hook and the cancellation-interval countdown |
 | `processor.zig` | Prepares settings for processors combined at compile time |
-| `string_routing.zig` | Compile-time choice of which attributes go to a string processor (unreleased) |
-| `logical.zig` | Reads a value's decoded text one character at a time, keeping positions in the original bytes (unreleased) |
+| `string_routing.zig` | Compile-time choice of which attributes go to a string processor |
+| `logical.zig` | Reads a value's decoded text one character at a time, keeping positions in the original bytes |
 | `stack.zig` | Storage for the nesting stack |
 | `utf8.zig` | Decoding one UTF-8 character |
 | `completeness.zig` | Whether a document or node is complete or partial |
@@ -121,10 +121,10 @@ encodings are read.
 | `lexer/token.zig` | Token types shared by both scanners |
 | `lexer/scalar.zig` | The default scanner, one byte at a time |
 | `lexer/block.zig` | The opt-in scanner, 64 bytes at a time with vector instructions |
-| `lexer/preview.zig` | Describes an unfinished token at a pause or end of input, for previews (unreleased) |
+| `lexer/preview.zig` | Describes an unfinished token at a pause or end of input, for previews |
 | `parser.zig` | The grammar, as a resumable state machine |
-| `events.zig` | The event contract every DOT output uses: the document builders, the sizing sink and your own consumers (public, unreleased) |
-| `event_profile.zig` | Event-only drivers over the same grammar (unreleased) |
+| `events.zig` | The event contract every DOT output uses: the document builders, the sizing sink and your own consumers (public) |
+| `event_profile.zig` | Event-only drivers over the same grammar |
 | `event_test.zig` | Test-only recording consumer for the same contract |
 | `syntax.zig` | The `Document`, its views and iterators, and its builder |
 | `parse_engine.zig` | Connects the grammar to each kind of storage |
@@ -132,20 +132,20 @@ encodings are read.
 | `scratch.zig` | Temporary nesting frames |
 | `partial.zig` | Tracks the finished parts of a file and its gaps, for partial results |
 | `validate.zig`, `validation_checks.zig` | Validation and its individual checks |
-| `attribute_catalog.zig` | Graphviz's documented attribute names, for the optional unknown-attribute check (unreleased) |
+| `attribute_catalog.zig` | Graphviz's documented attribute names, for the optional unknown-attribute check |
 | `policy.zig` | The `Policy` type, presets and defaults |
 | `profile.zig` | `Profile(...)`: settings applied to the public functions |
 | `source_profile.zig` | `Profile(...)` for profiles that read other encodings |
-| `string_profile.zig` | `Profile(...)` when string checks are routed to attributes (unreleased) |
+| `string_profile.zig` | `Profile(...)` when string checks are routed to attributes |
 | `diagnostic.zig` | DOT's diagnostic codes and detail types |
 | `console.zig` | DOT wording for the console renderer |
 | `identifier.zig` | Public helpers to decode, hash and compare names |
 | `identifier_cursor.zig` | Walks a name one character at a time, in any supported encoding |
 | `identifier_parts.zig` | Splits a joined name such as `"a" + "b"` into its parts |
 | `identifier_value.zig` | Decodes a name's value, and hashes and compares it |
-| `name.zig` | The `Name` type for complete names the parser recognized (unreleased) |
+| `name.zig` | The `Name` type for complete names the parser recognized |
 | `parsed_name.zig` | Internal reader for names the parser already checked |
-| `logical.zig` | Logical reader for a DOT name's decoded value, for string checks (unreleased) |
+| `logical.zig` | Logical reader for a DOT name's decoded value, for string checks |
 | `composition.zig` | Checking HTML-like values with a markup processor during parsing |
 | `comment.zig` | Kept comments: their kind and position |
 
@@ -163,20 +163,20 @@ encodings are read.
 | `validation_poller.zig` | Shared cancel-check countdown for validation |
 | `policy.zig`, `profile.zig` | Settings and the public functions |
 | `source_profile.zig` | `Profile(...)` for profiles that read other encodings |
-| `string_profile.zig` | `Profile(...)` when string checks are routed to attributes (unreleased) |
+| `string_profile.zig` | `Profile(...)` when string checks are routed to attributes |
 | `result.zig`, `fragment_result.zig` | Result types |
 | `diagnostic.zig`, `console.zig` | Codes, details and console wording |
 | `graphviz.zig` | Graphviz's tag and attribute names, for Graphviz mode |
-| `graphviz_content.zig` | Graphviz's label content rules: which elements may contain which (unreleased) |
-| `graphviz_value.zig` | Graphviz attribute value and required-attribute checks (unreleased) |
-| `graphviz_entities.zig` | HTML 4 named references, for Graphviz mode (unreleased) |
+| `graphviz_content.zig` | Graphviz's label content rules: which elements may contain which |
+| `graphviz_value.zig` | Graphviz attribute value and required-attribute checks |
+| `graphviz_entities.zig` | HTML 4 named references, for Graphviz mode |
 | `ports.zig` | The built-in port provider: `PORT` declarations on `TABLE` and `TD`, and whether a label can be used for port lookup (`.ports = true`) |
-| `logical.zig` | Logical reader for markup text and attribute values, for string checks (unreleased) |
+| `logical.zig` | Logical reader for markup text and attribute values, for string checks |
 | `typo.zig` | Compares closing-tag names for typo recovery |
 
 ### `src/string/`: string checks
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 | File | Purpose |
 | --- | --- |
@@ -192,7 +192,7 @@ encodings are read.
 
 ### `src/ir/`: the graph layer
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 **Setup and limits**
 

@@ -11,8 +11,7 @@ For your own format or dialect, use [structural mode](#two-modes).
 
 To check labels inside DOT files, see [Checking HTML-like labels](LABELS.md).
 For your own checks on attribute values, see
-[string checks](STRINGS.md#attribute-processing-in-dot-and-markup)
-(unreleased).
+[string checks](STRINGS.md#attribute-processing-in-dot-and-markup).
 
 > **Available since 0.4.0.** `markup_parser` is included in the same package
 > as `dot_parser`.
@@ -28,7 +27,7 @@ For your own checks on attribute values, see
 | Use fixed memory, or parse in small steps | [Fixed memory, counting, and small steps](#fixed-memory-counting-and-small-steps) |
 | Accept input from strangers | [Untrusted input](#untrusted-input) |
 | Show an outline while someone types | [Partial results for editors](#partial-results-for-editors) |
-| Find the table cell an edge port names, in the graph layer | [Label port eligibility](#label-port-eligibility) (unreleased) |
+| Find the table cell an edge port names, in the graph layer | [Label port eligibility](#label-port-eligibility) |
 
 ## Add the module
 
@@ -77,7 +76,7 @@ The built-in grammar is an XML-like subset of HTML:
 
 | Input | Handling |
 | --- | --- |
-| Plain text, several top-level elements, empty input | Supported. Graphviz validation accepts an empty label, as Graphviz does, but reports one that holds only line breaks or comments (unreleased); see [label content](#label-content-and-attribute-values). |
+| Plain text, several top-level elements, empty input | Supported. Graphviz validation accepts an empty label, as Graphviz does, but reports one that holds only line breaks or comments; see [label content](#label-content-and-attribute-values). |
 | Elements `<a>...</a>` and self-closing `<br/>` | Supported. Structural mode matches closing tags exactly; Graphviz mode ignores ASCII case. |
 | Quoted attributes `<font color="red">` | Supported, kept in order, including duplicates |
 | References `&amp;`, `&#65;`, `&#x41;` | Checked for correct form and kept as written, not expanded |
@@ -90,7 +89,7 @@ The built-in grammar is an XML-like subset of HTML:
 
 | `mode` | Use it for | Tag names | Also checks |
 | --- | --- | --- | --- |
-| `.graphviz` | Graphviz labels. The default since 0.5.0. | Matched ignoring ASCII case, as Graphviz does | [Graphviz's label rules](#graphviz-vocabulary): tags and attributes; also content, attribute values and named references (unreleased) |
+| `.graphviz` | Graphviz labels. The default since 0.5.0. | Matched ignoring ASCII case, as Graphviz does | [Graphviz's label rules](#graphviz-vocabulary): tags and attributes, and since 0.6.0 also content, attribute values and named references |
 | `.structural` | Your own markup, or other dialects. The default in 0.4.0. | Matched exactly | Nothing beyond the grammar |
 
 To check your own markup, select structural mode:
@@ -160,7 +159,7 @@ tree, never your source or bag.
 
 ### Decoding text and attribute values
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 `value()` and `content()` return the text as written, so `A&amp;B` stays
 `A&amp;B`. To read the decoded characters, use
@@ -193,12 +192,15 @@ Validation is a separate step with these checks, each `.err`, `.warning` or
 | `validation.names.severity` | `.off` | Names that break the rule in `names.rule` |
 | `validation.names.rule` | `.xml_1_0` | XML 1.0's rules for tag, attribute and reference names (the only rule today) |
 | `validation.references.severity` | `.off` | Named references missing from `references.catalog` |
-| `validation.references.catalog` | `.xml_predefined` | The five XML names `amp`, `lt`, `gt`, `quot`, `apos`, or `.graphviz` (unreleased): HTML 4's named references plus `apos` |
+| `validation.references.catalog` | `.xml_predefined` | The five XML names `amp`, `lt`, `gt`, `quot`, `apos`, or `.graphviz`: HTML 4's named references plus `apos` |
 | `validation.graphviz.unknown_element` | `.err` in Graphviz mode | Elements Graphviz doesn't know |
 | `validation.graphviz.invalid_attribute` | `.err` in Graphviz mode | Attributes not allowed on that Graphviz element |
-| `validation.graphviz.invalid_content` (unreleased) | `.err` in Graphviz mode | Content in a place the label rules don't allow, such as a `TD` outside a `TR` |
-| `validation.graphviz.invalid_value` (unreleased) | `.err` in Graphviz mode | Attribute values Graphviz doesn't allow, and missing required attributes |
-| `validation.graphviz.unknown_reference` (unreleased) | `.err` in Graphviz mode | Named references Graphviz doesn't know, unless `validation.references` is on |
+| `validation.graphviz.invalid_content` | `.err` in Graphviz mode | Content in a place the label rules don't allow, such as a `TD` outside a `TR` |
+| `validation.graphviz.invalid_value` | `.err` in Graphviz mode | Attribute values Graphviz doesn't allow, and missing required attributes |
+| `validation.graphviz.unknown_reference` | `.err` in Graphviz mode | Named references Graphviz doesn't know, unless `validation.references` is on |
+
+The last three settings and the `.graphviz` reference catalog are available
+since 0.6.0.
 
 ```zig
 const Strict = markup.Profile(.{ .policy = .{ .validation = .{
@@ -258,9 +260,9 @@ const Labels = markup.Profile(.{ .policy = .{
     .validation = .{ .graphviz = .{
         .unknown_element = .err,
         .invalid_attribute = .err,
-        .invalid_content = .err, // unreleased
-        .invalid_value = .err, // unreleased
-        .unknown_reference = .err, // unreleased
+        .invalid_content = .err,
+        .invalid_value = .err,
+        .unknown_reference = .err,
     } },
 } });
 ```
@@ -293,7 +295,7 @@ guessed. Spelling, order, values and duplicates are still kept as written.
 
 ### Label content and attribute values
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 `invalid_content` checks what may go where:
 
@@ -353,7 +355,7 @@ such as `<BR></BR>`. A bare `<BR>` with no closer is still an error.
 
 ### Named references
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 `unknown_reference` reports named references Graphviz doesn't know:
 
@@ -384,8 +386,8 @@ exist, layout and renderer-specific behaviour.
 **Coverage.** The `checks` field of a validation result shows whether each
 check ran fully (`.complete`), partly (`.incomplete`), or not at all
 (`.not_run`). The Graphviz checks report in `graphviz_elements`,
-`graphviz_attributes`, and (unreleased) `graphviz_values` and
-`graphviz_content`; the reference check reports in `references`.
+`graphviz_attributes`, `graphviz_values` and `graphviz_content`; the reference
+check reports in `references`.
 
 **Unknown elements.** An unknown element gets one finding. Graphviz has no
 rules for it, so its attributes and content can't be checked, but the elements
@@ -394,7 +396,7 @@ checked: if nothing else is wrong, `validity` is `.unknown` (not `.valid`),
 `documentValid()` is false, and `completion` is `.incomplete`, pointing at the
 first place that wasn't checked. This happens even with
 `unknown_element = .off`. With content or value checks on (both are on by
-default, unreleased), every unknown element causes it; with both off, only an
+default), every unknown element causes it; with both off, only an
 unknown element that has attributes does. An unknown attribute likewise leaves
 `graphviz_values` incomplete.
 
@@ -671,7 +673,7 @@ small steps yet.
 
 ## Label port eligibility
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 The [graph layer](IR_VALUES.md) can follow an edge port such as `a:p` to the
 `TABLE` or `TD` in `a`'s label that declares `PORT="p"`. To allow it, turn on
@@ -735,8 +737,8 @@ A markup profile works like a DOT profile:
 | `.policy` | The compiled settings. Fields you leave out keep their defaults. |
 | `.runtime_policy` | `true` lets each call pass a `.policy` patch in its options. Default `false`. |
 | `.source_encodings` | Which [source encodings](ENCODINGS.md) to read. Default: UTF-8 only. |
-| `.ports` (unreleased) | `true` lets the graph layer find the table cell an edge port names. See [label port eligibility](#label-port-eligibility). Default `false`. |
-| `.processors` (unreleased) | `.string` binds a string checker for [string checks](STRINGS.md#attribute-processing-in-dot-and-markup) on attribute values. |
+| `.ports` | `true` lets the graph layer find the table cell an edge port names. See [label port eligibility](#label-port-eligibility). Default `false`. |
+| `.processors` | `.string` binds a string checker for [string checks](STRINGS.md#attribute-processing-in-dot-and-markup) on attribute values. |
 
 | Preset | What it is |
 | --- | --- |
@@ -761,13 +763,13 @@ Every setting:
 | `diagnostics.unsupported` | `.err` | How to report unsupported input: `.err`, `.warning` or `.silent` |
 | `execution.metering` | `false` | Allow parsing in small steps |
 | `execution.cancellation` | `false` | Allow cancelling through a callback |
-| `execution.cancellation_interval` (unreleased) | `1` | How many work steps parsing and measuring may take between cancel checks; must be above 0. Validation keeps its own check points. See [execution](EXECUTION.md#cancellation-interval). |
+| `execution.cancellation_interval` | `1` | How many work steps parsing and measuring may take between cancel checks; must be above 0. Validation keeps its own check points. Since 0.6.0. See [execution](EXECUTION.md#cancellation-interval). |
 | `validation.*` | see [Validate](#validate) | Validation checks |
-| `string` (unreleased) | `.passthrough` | What to do with attribute values: `.passthrough`, `.none` or `.process`. Compile time only. See [string checks](STRINGS.md#attribute-processing-in-dot-and-markup). |
-| `attributes` (unreleased) | none | A `.string` rule for named attributes, overriding `string`. Compile time only. |
+| `string` | `.passthrough` | What to do with attribute values: `.passthrough`, `.none` or `.process`. Compile time only. See [string checks](STRINGS.md#attribute-processing-in-dot-and-markup). |
+| `attributes` | none | A `.string` rule for named attributes, overriding `string`. Compile time only. |
 
 **Settings that can be wrong.** A zero `execution.cancellation_interval`
-(unreleased) is the only invalid markup setting; zero limits are valid. In the
+is the only invalid markup setting; zero limits are valid. In the
 compiled settings it is a compile error. In a per-call patch, the call returns
 `error.InvalidCancellationInterval` before reading any input.
 `Profile.validatePolicy(patch)` checks a patch without parsing, as in DOT.
@@ -823,9 +825,8 @@ See the [roadmap](ROADMAP.md#markup).
   fragment recognised before an error
 - [string_processor.zig](../examples/string_processor.zig): decode values with
   `markup.LogicalReader` and check attribute values with a string checker
-  (unreleased)
 - [graph_label_ports.zig](../examples/graph_label_ports.zig): turn on `ports`
-  and follow an edge port to the cell that declares it (unreleased)
+  and follow an edge port to the cell that declares it
 
 Run them with `zig build examples`. Each program is also installed in
 `zig-out/bin/`.

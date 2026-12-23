@@ -1,6 +1,6 @@
 # DOT events
 
-> **Unreleased.** Not in 0.5.0.
+> **Available since 0.6.0.**
 
 Normally the parser builds a `Document` for you. With *events*, it calls your
 code instead, as it reads: "a node statement finished", "a subgraph opened",
